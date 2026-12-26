@@ -1,8 +1,11 @@
 export default `
-/* As wide as its height leaves room for */
-.page { width: min(100%, max(calc(200 * var(--px)), 100cqh - calc(100 * var(--px)))); margin: 0 auto; padding: calc(10 * var(--px)); }
-.time { margin: calc(8 * var(--px)) 0; font-variant-numeric: tabular-nums; }
-.board { display: grid; grid-template-columns: repeat(3, 1fr); gap: calc(8 * var(--px)); }
-.board button { aspect-ratio: 1; padding: 0; font-size: calc(32 * var(--px)); }
-.covered button { color: transparent; }
+.page { height: 100%; display: flex; flex-direction: column; padding: calc(10 * var(--px)); }
+.page canvas { flex: 1; width: 100%; min-height: 0; touch-action: none; user-select: none; -webkit-user-select: none; }
+
+/* In a wide box the name and buttons go beside the wall, which gets the whole height */
+@container (min-aspect-ratio: 16/10) {
+  .page { flex-direction: row; gap: calc(10 * var(--px)); }
+  header { flex-direction: column; align-items: flex-start; }
+  .page canvas { width: 0; height: 100%; }
+}
 `;

@@ -4,8 +4,8 @@ import type { GameEvent } from './game.ts';
 const VOLUME = 0.08;
 
 const tones: Record<GameEvent, { pitch: number, seconds: number }> = {
-  right: { pitch: 459, seconds: 0.06 },
-  wrong: { pitch: 160, seconds: 0.15 },
+  moved: { pitch: 459, seconds: 0.06 },
+  swapped: { pitch: 320, seconds: 0.06 },
   won: { pitch: 690, seconds: 0.3 }
 };
 

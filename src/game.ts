@@ -1,42 +1,56 @@
-import { shuffle, type Random } from './random.ts';
+import type { Hold, Wall } from './wall.ts';
 
-export const COUNT = 9;
+export const REACH = 1.9; // meters, from one hold to the next
+export const ROPE = 3.2; // meters, between the climbers
 
-export type GameEvent = 'right' | 'wrong' | 'won';
+export type GameEvent = 'moved' | 'swapped' | 'won';
 
-/** The rules: tap the numbers in order. Time is in seconds, and only passes in step(). */
+export const distance = (a: Hold, b: Hold): number => Math.hypot(a.x - b.x, a.y - b.y);
+
+/** The rules: two climbers on one rope, one climbing while the other holds on. */
 export class Game {
-  readonly numbers: readonly number[];
-  next = 1;
-  time = 0;
+  readonly wall: Wall;
+  /** The hold each climber is on */
+  readonly climbers: [Hold, Hold];
+  /** Which of them is climbing */
+  active: 0 | 1 = 0;
 
-  constructor (random: Random) {
-    this.numbers = shuffle(Array.from({ length: COUNT }, (_, i) => i + 1), random);
+  constructor (wall: Wall) {
+    this.wall = wall;
+    this.climbers = [wall.holds[0], wall.holds[0]];
+  }
+
+  get climber (): Hold {
+    return this.climbers[this.active];
+  }
+
+  get partner (): Hold {
+    return this.climbers[this.active === 0 ? 1 : 0];
   }
 
   get won (): boolean {
-    return this.next > COUNT;
+    const top = this.wall.holds[this.wall.holds.length - 1];
+    return this.climbers.every((hold) => hold === top);
   }
 
-  /** Higher is better, as the tables put the highest first. Never quite 10,000. */
-  get score (): number {
-    return this.won ? Math.round(10_000 / (1 + this.time)) : 0;
+  canReach (hold: Hold): boolean {
+    return hold !== this.climber && (hold !== this.partner || hold.ledge === true) &&
+      distance(hold, this.climber) <= REACH && distance(hold, this.partner) <= ROPE;
   }
 
-  step (dt: number): void {
-    if (!this.won) {
-      this.time += dt;
-    }
-  }
-
-  tap (number: number): GameEvent | null {
-    if (this.won || number < this.next) {
+  climb (hold: Hold): GameEvent | null {
+    if (this.won || !this.canReach(hold)) {
       return null;
     }
-    if (number !== this.next) {
-      return 'wrong';
+    this.climbers[this.active] = hold;
+    return this.won ? 'won' : 'moved';
+  }
+
+  swap (): GameEvent | null {
+    if (this.won) {
+      return null;
     }
-    this.next++;
-    return this.won ? 'won' : 'right';
+    this.active = this.active === 0 ? 1 : 0;
+    return 'swapped';
   }
 }
