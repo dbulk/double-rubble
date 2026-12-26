@@ -1,48 +1,65 @@
-import { el, reducedMotion } from '@dbulk/game-shell';
 import { Shell, type Content } from '@dbulk/game-shell/shell';
-import { COUNT, Game } from './game.ts';
-import { seeded } from './random.ts';
+import { Game, distance, type GameEvent } from './game.ts';
+import { holdAt, keyDirection, pick } from './input.ts';
+import { Renderer } from './renderer.ts';
 import { Sound } from './sound.ts';
 import styles from './styles.ts';
+import { FIRST_WALL, type Hold } from './wall.ts';
 
-const formatScore = (score: number): string => score.toLocaleString();
-const formatTime = (seconds: number): string => `${seconds.toFixed(1)} s`;
+const HELP = `Get both climbers to the top ledge. One climbs while the other holds on, and the rope only goes so far.
+
+Drag from the climber to a hold, or tap the hold. Tap the other climber to swap.
+
+Arrow keys or WASD to pick a hold, Space to climb to it, X to swap`;
 
 class GameElement extends Shell {
   protected readonly sound = new Sound(this.volume);
-  private game = new Game(seeded(Date.now()));
-  private request = 0; // the next frame, while it's playing
-  private lastFrame = 0;
-  private readonly time = el('p', { className: 'time' });
-  private readonly board = el('div', { className: 'board' });
+  private game = new Game(FIRST_WALL);
+  private readonly renderer = new Renderer();
+  private picked: Hold | undefined;
+  private drag: Hold | undefined;
 
   constructor () {
-    super({
-      name: 'Game Template',
-      prefix: 'game-template:',
-      styles,
-      scores: { board: 'main', format: formatScore }
+    super({ name: 'Double Rubble', prefix: 'double-rubble:', styles });
+    const { canvas } = this.renderer;
+    canvas.role = 'img';
+    canvas.addEventListener('pointerdown', (event) => {
+      this.sound.unlock();
+      canvas.setPointerCapture(event.pointerId);
+      this.dragTo(event);
     });
-    this.page.append(this.time, this.board);
-    this.drawBoard();
+    canvas.addEventListener('pointermove', (event) => {
+      if (this.drag !== undefined) {
+        this.dragTo(event);
+      }
+    });
+    canvas.addEventListener('pointerup', (event) => {
+      if (this.drag !== undefined) {
+        this.drag = undefined;
+        this.choose(this.renderer.toWall(this.game, event.clientX, event.clientY));
+      }
+    });
+    canvas.addEventListener('pointercancel', () => {
+      this.drag = undefined;
+      this.draw();
+    });
+    this.page.append(canvas);
+    this.draw();
   }
 
   protected newGame (): void {
-    this.game = new Game(seeded(Date.now()));
-    this.drawBoard();
+    this.game = new Game(FIRST_WALL);
+    this.picked = undefined;
+    this.draw();
   }
 
-  protected setPlaying (playing: boolean): void {
-    this.board.classList.toggle('covered', !playing); // no planning ahead while the clock is stopped
-    cancelAnimationFrame(this.request);
-    if (playing) {
-      this.lastFrame = performance.now();
-      this.request = requestAnimationFrame(this.frame);
-    }
+  protected setPlaying (): void {
+    this.drag = undefined; // nothing moves by itself yet, so there's no loop to start or stop
+    this.draw();
   }
 
   protected helpContent (): Content {
-    return [`Tap 1 to ${COUNT} in order, as fast as you can.`];
+    return [HELP];
   }
 
   protected creditsContent (): Content {
@@ -50,47 +67,75 @@ class GameElement extends Shell {
   }
 
   protected pauseContent (): Content {
-    return [];
+    return this.helpContent();
   }
 
-  private drawBoard (): void {
-    this.board.replaceChildren(...this.game.numbers.map((number) => {
-      const button = this.button(String(number), () => { this.tap(number, button); });
-      return button;
-    }));
-    this.showTime();
-  }
-
-  private readonly frame = (now: number): void => {
-    this.game.step(Math.max(0, now - this.lastFrame) / 1000);
-    this.lastFrame = now;
-    this.showTime();
-    this.request = requestAnimationFrame(this.frame);
-  };
-
-  private tap (number: number, button: HTMLButtonElement): void {
+  protected keyDown (event: KeyboardEvent): void {
+    if (this.state !== 'playing') {
+      return;
+    }
     this.sound.unlock();
-    const event = this.game.tap(number);
-    if (event === null) {
-      return;
-    }
-    this.sound.play(event);
-    if (event === 'wrong') {
-      if (!reducedMotion()) {
-        button.animate({ translate: ['0', '-6px', '6px', '0'] }, 150);
+    const direction = keyDirection(event.code);
+    if (direction !== undefined) {
+      event.preventDefault(); // no scrolling
+      this.picked = pick(this.game, this.picked, direction);
+      this.draw();
+    } else if (event.code === 'Space') {
+      event.preventDefault();
+      if (this.picked !== undefined) {
+        this.respond(this.game.climb(this.picked));
       }
-      return;
-    }
-    button.ariaDisabled = 'true';
-    if (event === 'won') {
-      const { score, time } = this.game;
-      this.finish(`You scored ${formatScore(score)}`, { score, note: `In ${formatTime(time)}.` });
+    } else if (event.code === 'KeyX') {
+      this.respond(this.game.swap());
+    } else if (event.code === 'KeyP') {
+      this.pause();
     }
   }
 
-  private showTime (): void {
-    this.time.textContent = formatTime(this.game.time);
+  protected listen (signal: AbortSignal): void {
+    const resizing = new ResizeObserver(() => {
+      this.renderer.resize();
+      this.draw();
+    });
+    resizing.observe(this.renderer.canvas);
+    signal.addEventListener('abort', () => { resizing.disconnect(); });
+  }
+
+  private dragTo ({ clientX, clientY }: PointerEvent): void {
+    this.drag = this.renderer.toWall(this.game, clientX, clientY);
+    this.draw();
+  }
+
+  /** Where a tap or a drag ended: on a hold to climb to, or on the other climber */
+  private choose (point: Hold): void {
+    const { game } = this;
+    const hold = holdAt(game.wall.holds, point);
+    if (hold !== undefined && game.canReach(hold)) {
+      this.respond(game.climb(hold));
+    } else if (hold !== undefined && distance(hold, game.partner) === 0) {
+      this.respond(game.swap());
+    } else {
+      this.draw();
+    }
+  }
+
+  private respond (event: GameEvent | null): void {
+    if (event !== null) {
+      this.picked = undefined;
+      this.sound.play(event);
+    }
+    this.draw();
+    if (event === 'won') {
+      this.finish('You made it to the top');
+    }
+  }
+
+  private draw (): void {
+    const { game, renderer } = this;
+    renderer.draw(game, this.picked, this.drag);
+    const [first, second] = game.climbers.map(({ y }) => Math.round(y));
+    renderer.canvas.ariaLabel = `Two climbers on a rope, ${first} and ${second} meters up a wall. The ${game.active === 0 ? 'first' : 'second'} is climbing.`;
   }
 }
 
-customElements.define('template-game', GameElement);
+customElements.define('double-rubble', GameElement);
