@@ -6,6 +6,21 @@ const VOLUME = 0.08;
 const tones: Record<GameEvent, { pitch: number, seconds: number }> = {
   moved: { pitch: 459, seconds: 0.06 },
   swapped: { pitch: 320, seconds: 0.06 },
+  lowered: { pitch: 280, seconds: 0.1 },
+  swung: { pitch: 200, seconds: 0.05 },
+  flew: { pitch: 500, seconds: 0.08 },
+  grabbed: { pitch: 610, seconds: 0.12 },
+  tired: { pitch: 140, seconds: 0.2 },
+  pulled: { pitch: 300, seconds: 0.06 },
+  fell: { pitch: 240, seconds: 0.25 },
+  caught: { pitch: 110, seconds: 0.18 },
+  died: { pitch: 65, seconds: 0.5 },
+  cracked: { pitch: 150, seconds: 0.05 },
+  broke: { pitch: 70, seconds: 0.2 },
+  rumble: { pitch: 50, seconds: 0.6 },
+  hit: { pitch: 130, seconds: 0.1 },
+  lost: { pitch: 60, seconds: 0.5 },
+  camp: { pitch: 610, seconds: 0.2 },
   won: { pitch: 690, seconds: 0.3 }
 };
 

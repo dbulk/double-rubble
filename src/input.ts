@@ -1,7 +1,8 @@
-import { distance, type Game } from './game.ts';
-import type { Hold } from './wall.ts';
+import { away, distance, type Game } from './game.ts';
+import type { Hold, Point } from './wall.ts';
 
-const NEAR = 0.7; // meters a finger can be off by
+const NEAR = 0.6; // meters a finger can be off by
+const TAP = 0.5; // and off the other climber
 
 const KEYS: Partial<Record<string, readonly [number, number]>> = {
   ArrowUp: [0, 1], KeyW: [0, 1],
@@ -13,10 +14,21 @@ const KEYS: Partial<Record<string, readonly [number, number]>> = {
 /** Takes a key's code, which is the same place on every keyboard */
 export const keyDirection = (code: string): readonly [number, number] | undefined => KEYS[code];
 
-/** The hold at a point on the wall, or the nearest one to it */
-export function holdAt (holds: readonly Hold[], point: Hold): Hold | undefined {
-  const near = holds.filter((hold) => distance(hold, point) <= NEAR);
-  return near.sort((a, b) => distance(a, point) - distance(b, point))[0];
+/** The hold at a point that a climber can go to, or the nearest one to it */
+export function holdAt (game: Game, point: Point): Hold | undefined {
+  const near = game.wall.holds.filter((hold) => game.canReach(hold) && away(point, hold) <= NEAR);
+  return near.sort((a, b) => away(point, a) - away(point, b))[0];
+}
+
+/** What a press is for: a hold to climb to, a change to the other climber, or null for the rope */
+export function pressed (game: Game, point: Point): Hold | 'swap' | null {
+  const { climber, partner, active } = game;
+  // Where they share a ledge they're drawn side by side, the first on the left
+  const isPartner = climber.hold !== null && partner.hold !== null && distance(point, partner) <= 2 * TAP &&
+    (distance(climber, partner) > 0 ? distance(point, partner) <= TAP : (point.x < climber.x ? 0 : 1) !== active);
+  // Someone on a ledge above is there to be joined
+  const joins = partner.hold !== null && game.canReach(partner.hold) && partner.y > climber.y;
+  return isPartner && !joins ? 'swap' : holdAt(game, point) ?? null;
 }
 
 /** The next hold within reach that way from the one picked, or from the climber if none is */
@@ -31,4 +43,24 @@ export function pick (game: Game, from: Hold | undefined, [dx, dy]: readonly [nu
     .filter((hold) => game.canReach(hold) && cost(hold) < Infinity)
     .sort((a, b) => cost(a) - cost(b))[0] as Hold | undefined;
   return best ?? from;
+}
+
+/** What to do now, in a few words */
+export function hint (game: Game): string {
+  const { climbers, wall, climber } = game;
+  switch (climber.air) {
+    case 'lowering': return 'Release to set the rope';
+    case 'swinging': return 'Click to let go';
+    case 'hanging': return game.tooLow ? 'Too low to swing far: click a lit hold' : 'Hold to swing again, or click a lit hold';
+    case 'hauled': return 'Pulling them back up';
+    case null: break;
+    default: return '';
+  }
+  if (climbers.every(({ hold }) => hold === wall.holds[0])) {
+    return 'Click a hold to climb to it';
+  }
+  if (game.ready) {
+    return game.tooLow ? 'Climb higher: the rope is too short to swing far from here' : 'Hold on empty wall to lower a climber';
+  }
+  return '';
 }

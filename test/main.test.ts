@@ -12,6 +12,7 @@ function play (): DoubleRubble {
   document.body.replaceChildren(element);
   wait(1);
   look(element).click('Play');
+  wait(5); // the count-in
   return element;
 }
 
@@ -19,18 +20,23 @@ test('keys pick a hold, climb to it and swap', () => {
   const { game } = play();
   const [start] = game.wall.holds;
   press('ArrowUp');
-  assert.equal(game.climber, start);
+  wait(0.5);
+  assert.equal(game.climber.hold, start);
   press(' ', 'Space');
+  wait(0.5);
   assert.ok(game.climber.y > start.y);
   press('x', 'KeyX');
   assert.equal(game.active, 1);
-  assert.equal(game.climber, start);
+  assert.equal(game.climber.hold, start);
 });
 
 test('nothing moves while it is paused', () => {
   const element = play();
   press('Escape');
   assert.equal(element.state, 'paused');
+  const { time } = element.game;
   press('x', 'KeyX');
+  wait(1);
   assert.equal(element.game.active, 0);
+  assert.equal(element.game.time, time);
 });

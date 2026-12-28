@@ -85,6 +85,7 @@ for (const [name, value] of Object.entries({
   matchMedia: () => Object.assign(new window.EventTarget(), { matches: false }),
   ResizeObserver: class { observe (): void {} disconnect (): void {} },
   AudioContext: FakeAudio,
+  devicePixelRatio: 1,
   Path2D: FakeNode,
   DOMMatrix: FakeNode,
   OscillatorNode: FakeNode,

@@ -4,8 +4,6 @@ export default `
 
 /* In a wide box the name and buttons go beside the wall, which gets the whole height */
 @container (min-aspect-ratio: 16/10) {
-  .page { flex-direction: row; gap: calc(10 * var(--px)); }
-  header { flex-direction: column; align-items: flex-start; }
-  .page canvas { width: 0; height: 100%; }
+  header { position: absolute; flex-direction: column; align-items: flex-start; }
 }
 `;
