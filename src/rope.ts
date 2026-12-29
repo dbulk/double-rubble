@@ -1,3 +1,4 @@
+import { distance } from './swing.ts';
 import type { Point } from './wall.ts';
 
 const PIECES = 18;
@@ -25,6 +26,17 @@ export class Rope {
       const part = i / PIECES;
       this.beads.push(bead(from.x + (to.x - from.x) * part, from.y + (to.y - from.y) * part));
     }
+  }
+
+  /** Straight to a point it's caught on, and straight on from there */
+  layRound (from: Point, over: Point, to: Point): void {
+    const [near, far] = [distance(from, over), distance(over, to)];
+    const turn = Math.max(1, Math.min(PIECES - 1, Math.round(PIECES * near / (near + far)))); // the bead on the spike
+    this.lay(from, to);
+    this.beads.forEach((each, i) => {
+      const [a, b, part] = i <= turn ? [from, over, i / turn] : [over, to, (i - turn) / (PIECES - turn)];
+      Object.assign(each, bead(a.x + (b.x - a.x) * part, a.y + (b.y - a.y) * part));
+    });
   }
 
   /** Swaps the ends, as only the far one can come loose */

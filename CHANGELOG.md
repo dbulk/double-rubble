@@ -14,5 +14,14 @@
 - Climbers with arms and legs, who run, reach, tuck, flail and shake as they tire
 - Six climbers to choose from, and any two can rope up
 - A mountain to be on: a rock face over snowy ranges, from dawn at the bottom to dusk at the top, with cracks, snow and grass on it, real rock to hold, tents at the camps and a flag to reach
+- Spikes that catch the rope of someone swinging, and throw them higher than any plain swing
+- One hand on a hold after a near miss, which slips unless you're quick
+- Tap Rope to pull up your partner once you're across, so only one of you has to jump
+- Climbing is tiring, and being on the rope is no rest for whoever holds it
+- A climb is saved, and can be resumed. The best time is kept
+- Camp takes two presses, and brings back no lives
+- On a phone held upright the view is closer, and follows the climbers
+- A start screen with a logo, and two climbers on a mountain behind it
+- Sounds of rock, rope, wind and effort
 - A rope that sags, snaps tight and trails behind someone flying
 - Weight in how they move: landings swing through, climbing goes in lunges, and a swing tugs at the one holding on

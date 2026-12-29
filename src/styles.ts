@@ -1,4 +1,7 @@
 export default `
+.start { --fg: #fff; --bg: #1b2130; --key: #2c3446; --line: #4b566c; }
+.start h1 svg { width: min(82cqw, 84cqh); }
+header button { min-width: calc(66 * var(--px)); }
 .page { height: 100%; display: flex; flex-direction: column; padding: calc(10 * var(--px)); }
 .page canvas { flex: 1; width: 100%; min-height: 0; touch-action: none; user-select: none; -webkit-user-select: none; }
 

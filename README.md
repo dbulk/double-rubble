@@ -13,7 +13,7 @@ Unzip the [latest release](https://github.com/dbulk/double-rubble/releases/lates
 <double-rubble style="height: 700px"></double-rubble>
 ```
 
-It fills the box it's given, so give it a height. The `index.html` in the folder plays it on a page of its own. `icon.svg` and `apple-touch-icon.png` are the game's icons, for your pages to use. The sound setting and the climbers picked are kept in `localStorage`, under keys starting with `double-rubble:`.
+It fills the box it's given, so give it a height. The `index.html` in the folder plays it on a page of its own. `icon.svg` and `apple-touch-icon.png` are the game's icons, for your pages to use. The sound setting, the climbers picked, a climb to resume and the best time are kept in `localStorage`, under keys starting with `double-rubble:`.
 
 ### Your name or logo
 
@@ -30,6 +30,10 @@ By itself the game has its own sound button. Set `effects-volume`, from 0 to 1, 
 ```js
 document.querySelector('double-rubble').setAttribute('effects-volume', '0.5');
 ```
+
+## Keys
+
+Arrows pick a hold, and Space climbs to it or lets go of a swing. R is the Rope button, X changes climber, C twice goes back to camp, and P or Esc pauses.
 
 ## Development
 

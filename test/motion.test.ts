@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { ROPE, distance } from '../src/game.ts';
+import { ROPE } from '../src/game.ts';
 import { ARM, bend } from '../src/figure.ts';
 import { Motion } from '../src/motion.ts';
 import { Rope } from '../src/rope.ts';
+import { distance } from '../src/swing.ts';
 import { FIRST_WALL, type Point } from '../src/wall.ts';
 import { STEP, climbWall } from './player.ts';
 

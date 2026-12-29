@@ -1,19 +1,20 @@
 import { reducedMotion } from '@dbulk/game-shell';
 import { drawFigure, type Look } from './figure.ts';
-import { LIVES, spans, type Climber, type Game, type Stone } from './game.ts';
+import { LIVES, SLIP, spans, type Climber, type Game, type Stone } from './game.ts';
 import { hint, type Target } from './input.ts';
 import { LEDGE_TOP, Motion, type Body } from './motion.ts';
 import { Mountain } from './mountain.ts';
-import { drawHold, drawStone } from './rocks.ts';
+import { drawHold, drawSpike, drawStone } from './rocks.ts';
 import { SIDE, type Hold, type Point, type Wall } from './wall.ts';
 
 const PICKED = '#ffe98a';
 const RING = 0.5; // meters, round the active climber
 const VIEW = 9; // meters of wall that always show, from bottom to top
+const ACROSS = 10; // and from side to side, which is enough for a swing. A narrow box follows the climbers sideways too.
+const MARGIN = 0.8; // between a climber and the side of the view
 const BELOW = 3.7; // meters from the middle of the view to the lower climber, at most
 const ABOVE = 1; // and to the higher one, which leaves room for the longest swing
 const BASE = 1.4; // meters of snow that show below the wall, with room for the hint
-const BEYOND = 0.35; // how solid the holds the rope is too short for look during a swing
 const FOLLOW = 4; // how fast the view catches up with the climbers
 const LIGHT = 0.8; // and the light, which is slower
 const ROPE_SAFE = '#ffd23f';
@@ -29,6 +30,8 @@ export class Renderer {
   private mountain: Mountain | undefined;
   private scenery: Wall | undefined; // what that was made for
   private middle: number | undefined; // how far up the wall the view is
+  private center = 0; // and across
+  private pressing: 'click' | 'tap' = matchMedia('(pointer: coarse)').matches ? 'tap' : 'click'; // what the hints call it
 
   constructor (looks: readonly [Look, Look]) {
     this.looks = looks;
@@ -49,7 +52,18 @@ export class Renderer {
 
   /** Pixels in a meter */
   private scale (wall: Wall, width: number, height: number): number {
-    return Math.min(width / (wall.width + 2 * SIDE), height / VIEW);
+    return Math.min(width / Math.min(ACROSS, wall.width + 2 * SIDE), height / VIEW);
+  }
+
+  /** How many meters a number of pixels on the page is */
+  meters ({ wall }: Game, pixels: number): number {
+    const { clientWidth, clientHeight } = this.canvas;
+    return clientWidth === 0 || clientHeight === 0 ? 0 : pixels / this.scale(wall, clientWidth, clientHeight);
+  }
+
+  /** Has the hints fit how they play */
+  usedBy (pointer: string): void {
+    this.pressing = pointer === 'touch' ? 'tap' : 'click';
   }
 
   /** Where on the wall something on the page is */
@@ -57,7 +71,7 @@ export class Renderer {
     const box = this.canvas.getBoundingClientRect();
     const scale = this.scale(wall, box.width, box.height);
     return {
-      x: (clientX - box.left - box.width / 2) / scale + wall.width / 2,
+      x: (clientX - box.left - box.width / 2) / scale + this.center,
       y: (this.middle ?? 0) - (clientY - box.top - box.height / 2) / scale
     };
   }
@@ -71,8 +85,9 @@ export class Renderer {
     }
     const scale = this.scale(wall, width, height);
     const tall = height / scale;
-    this.follow(game, tall, elapsed);
+    this.follow(game, tall, width / scale, elapsed);
     const middle = this.middle as number;
+    const { center } = this;
     context.setTransform(1, 0, 0, 1, 0, 0);
     if (this.mountain === undefined || this.scenery !== wall) {
       this.mountain = new Mountain(wall);
@@ -80,9 +95,10 @@ export class Renderer {
     }
     const up = Math.max(0, Math.min(1, (this.climbed as number) / wall.holds[wall.holds.length - 1].y));
     this.mountain.drawFar(context, width, height, up, reducedMotion() ? 0 : game.time);
-    context.setTransform(scale, 0, 0, -scale, width / 2 - wall.width / 2 * scale, height / 2 + middle * scale);
+    context.setTransform(scale, 0, 0, -scale, width / 2 - center * scale, height / 2 + middle * scale);
     const half = width / 2 / scale;
-    this.mountain.drawFace(context, scale, up, wall.width / 2 - half, wall.width / 2 + half);
+    this.mountain.drawFace(context, scale, up, center - half, center + half, middle - tall / 2, middle + tall / 2);
+    wall.spikes.forEach((spike) => { drawSpike(context, spike); });
 
     for (const hold of wall.holds) {
       if (!game.gone.has(hold)) {
@@ -111,10 +127,13 @@ export class Renderer {
   private words (game: Game): void {
     const { canvas: { width, height }, context } = this;
     const size = Math.round(Math.max(14 * devicePixelRatio, height / 40));
+    const text = hint(game, this.pressing);
     context.setTransform(1, 0, 0, 1, 0, 0);
     context.font = `${size}px system-ui, sans-serif`;
     context.textAlign = 'center';
-    const text = hint(game);
+    // Smaller if a narrow box has no room for it
+    const fits = Math.min(1, (width - 2 * size) / Math.max(1, context.measureText(text).width));
+    context.font = `${size * fits}px system-ui, sans-serif`;
     if (text !== '') {
       const wide = context.measureText(text).width + size;
       context.fillStyle = '#000000a0';
@@ -140,11 +159,23 @@ export class Renderer {
     return high.hold !== null && low.hold === null ? high.y - ABOVE : Math.min(high.y - ABOVE, low.y + BELOW);
   }
 
-  private follow ({ climbers, wall }: Game, tall: number, elapsed: number): void {
+  /** How far across the view is, with the higher climber in the middle and as much as there's room for of the other */
+  private across ({ climbers, wall }: Game, wide: number): number {
+    const [low, high] = [...climbers].sort((a, b) => a.y - b.y);
+    const room = wide / 2 - MARGIN;
+    const middle = low.hold === null ? high.x : Math.min(low.x + room, Math.max(low.x - room, high.x));
+    const most = wall.width / 2 + SIDE - wide / 2; // from the middle of the wall
+    return wall.width / 2 + Math.max(-Math.max(0, most), Math.min(Math.max(0, most), middle - wall.width / 2));
+  }
+
+  private follow (game: Game, tall: number, wide: number, elapsed: number): void {
+    const { climbers, wall } = game;
     const aim = this.focus(climbers);
     const goal = tall >= wall.height + BASE ? (wall.height - BASE) / 2 : Math.min(wall.height - tall / 2, Math.max(tall / 2 - BASE, aim));
     const highest = Math.max(...climbers.map(({ y }) => y));
     this.climbed = this.climbed === undefined ? highest : highest + (this.climbed - highest) * Math.exp(-LIGHT * elapsed);
+    const aside = this.across(game, wide);
+    this.center = this.middle === undefined ? aside : aside + (this.center - aside) * Math.exp(-FOLLOW * elapsed);
     this.middle = this.middle === undefined ? goal : goal + (this.middle - goal) * Math.exp(-FOLLOW * elapsed);
   }
 
@@ -152,9 +183,7 @@ export class Renderer {
     const { context } = this;
     const { climber: { air }, partner } = game;
     const swings = air === 'lowering' || air === 'swinging' || air === 'flying';
-    context.globalAlpha = swings && partner.hold !== null && !spans(partner, hold) ? BEYOND : 1;
-    drawHold(context, game, hold);
-    context.globalAlpha = 1;
+    drawHold(context, game, hold, swings && partner.hold !== null && !spans(partner, hold));
   }
 
   /** Round a hold, or all along a ledge */
@@ -172,10 +201,14 @@ export class Renderer {
 
   /** Shows who's active, and the grip they have left. With someone on their rope, a mark shows what pulling them up takes. */
   private rings (game: Game, climber: Climber, body: Body, active: boolean): void {
-    const { grip } = climber;
+    const { grip, slips } = climber;
     const carrying = game.out && climber === game.partner;
     const end = (part: number): number => Math.PI / 2 - 2 * Math.PI * Math.max(0, part);
     const { context } = this;
+    if (slips !== null && climber.hold !== null) { // it closes in on the hand that's slipping
+      this.ring(climber.hold, 0.3 + 0.7 * slips / SLIP, '#ff4d4d', 0.09);
+      return;
+    }
     if (active) {
       this.ring(body, RING);
     }

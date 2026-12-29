@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { look, press, wait } from './browser.ts';
+import { look, press, settle, wait } from './browser.ts';
 import type { Game } from '../src/game.ts';
 import { LOOKS } from '../src/looks.ts';
 import { pickLook, readPair } from '../src/picker.ts';
@@ -9,17 +9,20 @@ await import('../src/main.ts'); // once there's a browser for it
 
 type DoubleRubble = HTMLElement & { game: Game, state: string };
 
-function play (): DoubleRubble {
+async function play (): Promise<DoubleRubble> {
+  document.body.replaceChildren(); // which saves the last one's climb
+  localStorage.clear();
   const element = document.createElement('double-rubble') as DoubleRubble;
   document.body.replaceChildren(element);
+  await settle(); // it looks for a saved climb first
   wait(1);
   look(element).click('Play');
   wait(5); // the count-in
   return element;
 }
 
-test('keys pick a hold, climb to it and swap', () => {
-  const { game } = play();
+test('keys pick a hold, climb to it and swap', async () => {
+  const { game } = await play();
   const [start] = game.wall.holds;
   press('ArrowUp');
   wait(0.5);
@@ -32,8 +35,8 @@ test('keys pick a hold, climb to it and swap', () => {
   assert.equal(game.climber.hold, start);
 });
 
-test('nothing moves while it is paused', () => {
-  const element = play();
+test('nothing moves while it is paused', async () => {
+  const element = await play();
   press('Escape');
   assert.equal(element.state, 'paused');
   const { time } = element.game;
@@ -49,8 +52,8 @@ const pointer = (type: string, target: Element): void => {
   target.dispatchEvent(new MouseEvent(type, { button: 0, bubbles: true }));
 };
 
-test('only the rope button lowers someone, and then it pulls them up', () => {
-  const element = play();
+test('only the rope button lowers someone, and then it pulls them up', async () => {
+  const element = await play();
   const { game } = element;
   const [canvas, rope] = ['.page canvas', '.rope'].map((name) => element.shadowRoot?.querySelector(name) as HTMLElement);
   const [low, high] = [game.wall.holds[2], game.wall.holds[3]];
@@ -86,4 +89,42 @@ test('there are always two different climbers, and the last two picked are kept'
   (element.shadowRoot?.querySelector('[aria-label="Headband and sunglasses"]') as HTMLElement).click();
   const again = document.createElement('double-rubble') as HTMLElement & { chosen: typeof LOOKS };
   assert.deepEqual(again.chosen.map(({ id }) => id), ['sunhat', 'shades']);
+});
+
+test('a climb that was left can be resumed, by the same two, until it is won', async () => {
+  const first = await play();
+  const [, target] = first.game.wall.holds;
+  first.game.climb(target);
+  wait(1);
+  press('Escape');
+  wait(1);
+  const again = document.createElement('double-rubble') as DoubleRubble;
+  document.body.replaceChildren(again);
+  await settle();
+  assert.equal(again.game.climber.hold, target);
+  assert.equal(again.game.time, first.game.time);
+  look(again).click('Resume');
+  wait(5);
+  const top = again.game.wall.holds[again.game.wall.holds.length - 1];
+  again.game.climbers.forEach((climber) => { Object.assign(climber, { x: top.x, y: top.y, hold: top, air: null }); });
+  wait(1);
+  assert.equal(look(again).title, 'You made it to the top');
+  assert.ok(look(again).text.includes('Your best yet!'));
+  assert.equal(localStorage.getItem('double-rubble:climb'), 'null');
+});
+
+test('Camp takes two presses', async () => {
+  const element = await play();
+  const { game } = element;
+  game.climb(game.wall.holds[1]);
+  wait(1);
+  const camp = (): void => { press('c', 'KeyC'); };
+  camp();
+  assert.equal(game.counts.lost, 0);
+  wait(4);
+  camp();
+  assert.equal(game.counts.lost, 0);
+  wait(0.1);
+  camp();
+  assert.equal(game.counts.lost, 1);
 });

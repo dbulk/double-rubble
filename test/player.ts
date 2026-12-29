@@ -1,6 +1,7 @@
 // A simulated player, to see whether a wall can be climbed and how it goes
-import { Game, REACH, ROPE, SHORTEST, distance, longest, onRope, passes, spans, startSwing, stepFlight, stepSwing, stopAtEdge, touches, type GameEvent } from '../src/game.ts';
+import { Game, HANG_MOST, REACH, ROPE, SHORTEST, grazes, longest, passes, slipsPast, spans, touches, type GameEvent } from '../src/game.ts';
 import { seeded, type Random } from '../src/random.ts';
+import { distance, onRope, startSwing, stepFlight, stepSwing, type Moving } from '../src/swing.ts';
 import type { Hold, Wall } from '../src/wall.ts';
 
 export const STEP = 1 / 240;
@@ -11,15 +12,18 @@ const EASY = 0.1; // seconds. A gap needs a time to let go at least this long to
 /** When to let go to land on a hold */
 export interface Window { to: Hold, rope: number, from: number, until: number }
 
-const lands = (wall: Wall, anchor: Hold, body: ReturnType<typeof onRope>): Hold | null => {
+/** What someone gets a proper grip on, or null if it's nothing or only with one hand */
+const lands = (wall: Wall, anchor: Hold, body: Moving): Hold | null => {
   const passing = new Set(wall.holds.filter((each) => passes(anchor, body, each)));
   for (let time = 0; time < 2 && body.y > Math.max(0, anchor.y - 7); time += SAMPLE) {
+    const before = { x: body.x, y: body.y };
     stepFlight(body, wall.width, SAMPLE);
-    passing.forEach((each) => { if (!touches(body, each)) { passing.delete(each); } });
-    const hold = wall.holds.find((each, i) => i > 0 && !passing.has(each) && (each !== anchor || each.kind === 'ledge') &&
-      spans(anchor, each) && touches(body, each));
-    if (hold !== undefined) {
-      return hold;
+    passing.forEach((each) => { if (!grazes(body, each)) { passing.delete(each); } });
+    const near = wall.holds.filter((each, i) => i > 0 && !passing.has(each) && (each !== anchor || each.kind === 'ledge') &&
+      spans(anchor, each) && grazes(body, each));
+    const hold = near.find((each) => touches(body, each));
+    if (hold !== undefined || near.some((each) => slipsPast(before, body, each))) {
+      return hold ?? null;
     }
   }
   return null;
@@ -38,8 +42,7 @@ export function windows (wall: Wall, anchor: Hold, rope: number): Window[] {
       found.push(last = { to, rope, from: time, until: time });
     }
     for (let i = 0; i < 4; i++) {
-      stepSwing(swing, rope, SAMPLE / 4);
-      stopAtEdge(swing, anchor, rope, wall.width);
+      stepSwing(swing, anchor, rope, wall, SAMPLE / 4);
     }
   }
   return found;
@@ -64,54 +67,63 @@ export function throwsFrom (wall: Wall, anchor: Hold): Map<Hold, Window> {
   return best;
 }
 
-/** What to do next: climb to a hold, throw the lower climber to one, or lower them and pull them up, to hang below */
+/** What to do next: climb to a hold, throw the lower climber to one, or pull them up to hang below */
 export type Move = { who: 0 | 1, to: Hold, by: 'climb' | 'throw' | 'haul' };
+const RISK = { climb: 1, throw: 4, haul: 2 };
 
-/** The fewest moves to get both climbers to a hold they can share. One of them may hang below the other, who then has the hold they both have here. */
+/** The way with the least effort and risk to get both climbers to a hold they can share. One of them may hang below the other, who then has the hold they both have here. */
 export function route (wall: Wall, from: readonly [Hold, Hold], to: Hold, { gone = new Set<Hold>() as ReadonlySet<Hold>, throwing = true, hanging = null as 0 | 1 | null } = {}): Move[] | null {
   const { holds } = wall;
   type Pair = readonly [Hold, Hold];
   const key = ([a, b]: Pair, hangs: 0 | 1 | null): string => [holds.indexOf(a), holds.indexOf(b), hangs].join();
-  const waiting: { pair: Pair, hangs: 0 | 1 | null, last: number, move: Move | null }[] = [{ pair: from, hangs: hanging, last: -1, move: null }];
-  const seen = new Set([key(from, hanging)]);
-  for (let i = 0; i < waiting.length; i++) {
-    const { pair, hangs } = waiting[i];
-    if (pair[0] === to && pair[1] === to && hangs === null) {
-      const moves: Move[] = [];
-      for (let step = waiting[i]; step.move !== null; step = waiting[step.last]) {
-        moves.unshift(step.move);
+  interface Place { pair: Pair, hangs: 0 | 1 | null, last: Place | null, move: Move | null }
+  const waiting: Place[][] = [[{ pair: from, hangs: hanging, last: null, move: null }]]; // by what they cost to get to
+  const seen = new Set<string>();
+  for (let cost = 0; cost < waiting.length; cost++) {
+    for (const place of waiting[cost] ?? []) {
+      const { pair, hangs } = place;
+      if (seen.has(key(pair, hangs))) {
+        continue;
       }
-      return moves;
-    }
-    for (const who of [0, 1] as const) {
-      if (hangs === 1 - who) {
-        continue; // they have someone to hold
-      }
-      const [mine, theirs] = [pair[who], pair[1 - who]];
-      const at = hangs === who ? { x: mine.x, y: mine.y - SHORTEST } : mine;
-      const add = (hold: Hold, by: Move['by']): void => {
-        const next: Pair = who === 0 ? [hold, theirs] : [theirs, hold];
-        const below = by === 'haul' ? who : null;
-        if (!seen.has(key(next, below))) {
-          seen.add(key(next, below));
-          waiting.push({ pair: next, hangs: below, last: i, move: { who, to: hold, by } });
+      seen.add(key(pair, hangs));
+      if (pair[0] === to && pair[1] === to && hangs === null) {
+        const moves: Move[] = [];
+        for (let step: Place | null = place; step?.move != null; step = step.last) {
+          moves.unshift(step.move);
         }
-      };
-      for (const hold of holds) {
-        if ((hold !== mine || hangs === who) && (hold !== theirs || hold.kind === 'ledge') && !gone.has(hold) &&
-          distance(hold, at) <= REACH && distance(hold, theirs) <= Math.max(ROPE, distance(at, theirs))) {
-          add(hold, 'climb');
-        }
+        return moves;
       }
-      if (at.y <= theirs.y && theirs !== holds[0] && theirs.kind !== 'loose') {
-        if (throwing) {
-          for (const [hold, window] of throwsFrom(wall, theirs)) {
-            if (size(window) >= EASY && !gone.has(hold)) {
-              add(hold, 'throw');
-            }
+      for (const who of [0, 1] as const) {
+        if (hangs === 1 - who) {
+          continue; // they have someone to hold
+        }
+        const [mine, theirs] = [pair[who], pair[1 - who]];
+        const at = hangs === who ? { x: mine.x, y: mine.y - SHORTEST } : mine;
+        const add = (hold: Hold, by: Move['by']): void => {
+          const next: Pair = who === 0 ? [hold, theirs] : [theirs, hold];
+          const below = by === 'haul' ? who : null;
+          if (!seen.has(key(next, below))) {
+            (waiting[cost + RISK[by]] ??= []).push({ pair: next, hangs: below, last: place, move: { who, to: hold, by } });
+          }
+        };
+        for (const hold of holds) {
+          if ((hold !== mine || hangs === who) && (hold !== theirs || hold.kind === 'ledge') && !gone.has(hold) &&
+            distance(hold, at) <= REACH && distance(hold, theirs) <= Math.max(ROPE, distance(at, theirs))) {
+            add(hold, 'climb');
           }
         }
-        add(theirs, 'haul');
+        if (at.y <= theirs.y && theirs !== holds[0] && theirs.kind !== 'loose') {
+          if (throwing) {
+            for (const [hold, window] of throwsFrom(wall, theirs)) {
+              if (size(window) >= EASY && !gone.has(hold)) {
+                add(hold, 'throw');
+              }
+            }
+          }
+          if (at.y < theirs.y - SHORTEST / 2) {
+            add(theirs, 'haul');
+          }
+        }
       }
     }
   }
@@ -123,7 +135,7 @@ export interface Skill {
   late: number
   /** How far off the length of the rope is at most */
   off: number
-  /** Between moves */
+  /** Between moves, and before they notice they're slipping */
   pause: number
 }
 
@@ -149,6 +161,14 @@ export function climbWall (wall: Wall, seed: number, { late = 0.06, off = 0.2, p
       }
     }
     watch?.(game);
+    if (game.slipping) {
+      wait -= STEP;
+      if (wait <= 0) {
+        game.steady();
+        wait = pause;
+      }
+      continue;
+    }
     if (game.climber.air !== null && game.climber.air !== 'hanging') {
       wait = pause;
       if (game.climber.air === 'lowering' && game.rope >= rope) {
@@ -172,13 +192,19 @@ export function climbWall (wall: Wall, seed: number, { late = 0.06, off = 0.2, p
       game.backToCamp(); // there's no way on
     } else if (moves.length > 0) {
       const { who, to, by } = moves[0];
-      if (game.active !== who) {
+      const hangs = game.climbers[who].air === 'hanging';
+      const puller = by === 'haul' && !hangs ? 1 - who : who;
+      if (game.active !== puller) {
         game.swap();
       }
       if (by === 'climb') {
-        game.climb(to);
-      } else if (game.partner.grip > 0.9) {
-        plan = by === 'throw' ? throwsFrom(wall, game.partner.hold).get(to) ?? null : null;
+        if (game.climber.grip > 0.25) {
+          game.climb(to);
+        }
+      } else if (by === 'haul') {
+        game.bringUp();
+      } else if (game.partner.grip > (hangs ? HANG_MOST : 1) - 0.05) {
+        plan = throwsFrom(wall, game.partner.hold).get(to) ?? null;
         rope = plan === null ? 1.5 : Math.min(plan.rope + error(off), longest(wall, game.partner) - 0.01);
         game.lower();
       }
