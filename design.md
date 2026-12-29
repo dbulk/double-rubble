@@ -14,7 +14,7 @@ You control two climbers on one rope. One holds on while the other climbs, then 
 
 ## Where it is now
 
-A gray wall 22 meters high with a camp halfway and circles for climbers. Its holds are in groups too far apart to climb between.
+A gray wall 22 meters high with a camp halfway and simple jointed climbers. Its holds are in groups too far apart to climb between.
 
 - Hold to lower the climber who's below, and release to set the rope. They run to and fro, and the swing gets wider. Click to let go, and they fly on as they were going, to a hold or to their death.
 - So there are two choices, how far down and when, while the one holding on gets tired. When they've had enough, they pull the other up to hang just below, ready to swing again. Two never share a hold, except a ledge.
@@ -27,6 +27,8 @@ A gray wall 22 meters high with a camp halfway and circles for climbers. Its hol
 Two versions didn't work: climbing from hold to hold with falls caught by themselves, which played as clicking in order, and working the rope in and out to build a swing, which nobody could control.
 
 The numbers to change are at the top of `src/game.ts`.
+
+How it moves is only drawing, in `src/motion.ts`, `src/rope.ts` and `src/figure.ts`, and follows the rules without changing them. In a swing and in flight the body is where the rules have it, as players time by that, and only the limbs and rope are for show. When both are on holds they're drawn within half a meter of where the rules have them, as that's how far off a click can be. The numbers for how it feels are at the top of `src/motion.ts`.
 
 ## First: is it fun?
 
@@ -58,7 +60,7 @@ Finish the gray prototype of one wall, with circles for climbers, the three kind
 
 ## Open
 
-- Whether better movement is enough to make it fun, or the moves need more to them. Most of a swing is about 5 seconds of waiting for one click. Two ideas:
+- Whether better movement is enough to make it fun, or the moves need more to them. If it feels alive now, the mountain, light and jackets come next. If not, it's the moves. Most of a swing is about 5 seconds of waiting for one click. Two ideas:
   - A spike that catches the rope, so the swing tightens and speeds up around it. That would also make walls where the longest rope is the wrong choice.
   - A grab at the edge of reach is one-handed, and they dangle until another click gets a proper hold. Near misses would be the exciting part.
 - Whether there are public scores, and for what. The game has none for now.

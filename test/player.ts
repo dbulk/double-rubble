@@ -126,8 +126,8 @@ export interface Skill {
   pause: number
 }
 
-/** Plays a wall, letting go at any time at all if it's given no skill for that. Stops after a time limit in seconds. */
-export function climbWall (wall: Wall, seed: number, { late = 0.06, off = 0.2, pause = 0.8 }: Partial<Skill> = {}, limit = 400): { game: Game, events: Map<GameEvent, number> } {
+/** Plays a wall, letting go at any time at all if it's given no skill for that. Stops after a time limit in seconds. Calls watch after every step. */
+export function climbWall (wall: Wall, seed: number, { late = 0.06, off = 0.2, pause = 0.8 }: Partial<Skill> = {}, limit = 400, watch?: (game: Game) => void): { game: Game, events: Map<GameEvent, number> } {
   const game = new Game(wall, seeded(seed));
   const random: Random = seeded(seed + 1000);
   const error = (most: number): number => (random() + random() - 1) * most;
@@ -147,6 +147,7 @@ export function climbWall (wall: Wall, seed: number, { late = 0.06, off = 0.2, p
         letGo = plan === null || best === undefined ? Infinity : game.time + (late === Infinity ? random() * LONGEST_SWING : (best.from + best.until) / 2 + error(late));
       }
     }
+    watch?.(game);
     if (game.climber.air !== null && game.climber.air !== 'hanging') {
       wait = pause;
       if (game.climber.air === 'lowering' && game.rope >= rope) {
