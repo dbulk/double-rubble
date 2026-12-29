@@ -40,3 +40,34 @@ test('nothing moves while it is paused', () => {
   assert.equal(element.game.active, 0);
   assert.equal(element.game.time, time);
 });
+
+/** A press or release of the mouse. jsdom has no pointer capture. */
+const pointer = (type: string, target: Element): void => {
+  Object.assign(target, { setPointerCapture () {} });
+  target.dispatchEvent(new MouseEvent(type, { button: 0, bubbles: true }));
+};
+
+test('only the rope button lowers someone, and then it pulls them up', () => {
+  const element = play();
+  const { game } = element;
+  const [canvas, rope] = ['.page canvas', '.rope'].map((name) => element.shadowRoot?.querySelector(name) as HTMLElement);
+  const [low, high] = [game.wall.holds[2], game.wall.holds[3]];
+  Object.assign(game.climber, { x: low.x, y: low.y, hold: low });
+  Object.assign(game.partner, { x: high.x, y: high.y, hold: high });
+  pointer('pointerdown', canvas);
+  wait(0.5);
+  assert.equal(game.climber.air, null);
+  pointer('pointerup', canvas);
+  assert.equal(rope.textContent, 'Rope');
+  pointer('pointerdown', rope);
+  wait(0.8);
+  assert.equal(game.climber.air, 'lowering');
+  pointer('pointerup', rope);
+  wait(1);
+  assert.equal(game.climber.air, 'swinging');
+  assert.equal(rope.textContent, 'Pull up');
+  pointer('pointerdown', rope);
+  pointer('pointerup', rope);
+  wait(2);
+  assert.equal(game.climber.air, 'hanging');
+});

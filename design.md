@@ -16,9 +16,9 @@ You control two climbers on one rope. One holds on while the other climbs, then 
 
 A gray wall 22 meters high with a camp halfway and simple jointed climbers. Its holds are in groups too far apart to climb between.
 
-- Hold to lower the climber who's below, and release to set the rope. They run to and fro, and the swing gets wider. Click to let go, and they fly on as they were going, to a hold or to their death.
-- So there are two choices, how far down and when, while the one holding on gets tired. When they've had enough, they pull the other up to hang just below, ready to swing again. Two never share a hold, except a ledge.
-- Three lives, back to three at a camp. With none left, it's back to the camp.
+- Hold the Rope button to lower the climber who's below, and release to set the rope. They run to and fro, and the swing gets wider. Click the wall to let go, and they fly on as they were going, to a hold or to their death.
+- So there are two choices, how far down and when, while the one holding on gets tired. Pull up, on the same button, calls it off: the other hangs just below, ready to swing again. It takes grip, more on a longer rope, so there's a point where it's too late. When the grip runs out, they drop the other. Two never share a hold, except a ledge.
+- Three lives, back to three at a camp. Whoever dies comes back to hang below their partner, the same as when a swing is called off. That goes for a ledge too, which they then have to climb onto. With none left, it's back to the camp.
 - A throw lands lower than the one holding on, or level at best. Height comes from climbing the next group of holds.
 - One rope with two limits, close together: 4.5 meters for a swing and 5.5 between two on the wall, so jumping off gains a little. Holds further than that from the one holding on fade during a swing, and can't be grabbed.
 - The rope only gets longer while it's let out, and stops at the end. Full length works from every hold on this wall that's high enough. A later one could need a shorter rope.
@@ -36,7 +36,7 @@ Finish the gray prototype of one wall, with circles for climbers, the three kind
 
 ## Play
 
-- Tap a hold to climb to it, or pick one with the arrows. Hold anywhere else to lower a climber, and tap to let go.
+- Tap a hold to climb to it, or pick one with the arrows. Hold the Rope button to lower a climber, and tap the wall to let go.
 - Holds are solid, loose (go after a moment) or crumbling (go when you leave).
 - The one holding catches a fall if their own hold is good enough, and the one falling can grab something mid-swing.
 - Rubble can help too, by clearing the way or uncovering a hold.

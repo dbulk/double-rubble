@@ -1,11 +1,12 @@
 import { reducedMotion } from '@dbulk/game-shell';
 import { drawFigure } from './figure.ts';
 import { LIVES, LOOSE, spans, type Climber, type Game, type Stone } from './game.ts';
-import { hint } from './input.ts';
+import { hint, type Target } from './input.ts';
 import { LEDGE_TOP, Motion, type Body } from './motion.ts';
 import { SIDE, type Hold, type Point, type Wall } from './wall.ts';
 
 const JACKETS = ['#e8542f', '#2f9be8'] as const;
+const PICKED = '#ffe98a';
 const RING = 0.5; // meters, round the active climber
 const VIEW = 9; // meters of wall that always show, from bottom to top
 const BELOW = 3.7; // meters from the middle of the view to the lower climber, at most
@@ -50,8 +51,8 @@ export class Renderer {
     };
   }
 
-  /** picked is the hold chosen by key */
-  draw (game: Game, elapsed: number, picked?: Hold): void {
+  /** target is what a click or key would go for */
+  draw (game: Game, elapsed: number, target?: Target): void {
     const { canvas: { width, height }, context } = this;
     const { wall, climbers, active } = game;
     if (width === 0 || height === 0) {
@@ -72,14 +73,17 @@ export class Renderer {
       if (!game.gone.has(hold)) {
         this.hold(game, hold);
       }
-      if (hold === picked || hold === game.aim) {
-        this.ring(hold, 0.36);
+      if (hold === target || hold === game.aim) {
+        this.outline(hold);
       }
     }
 
     this.motion.update(game, elapsed, reducedMotion());
     const { bodies, rope } = this.motion;
-    climbers.forEach((each, i) => { this.rings(each, bodies[i], i === active); });
+    climbers.forEach((each, i) => { this.rings(game, each, bodies[i], i === active); });
+    if (target === 'swap') {
+      this.ring(bodies[1 - active], RING, PICKED, 0.09);
+    }
     this.line(rope.beads, game.safe ? ROPE_SAFE : ROPE_UNSAFE);
     bodies.forEach((body, i) => { drawFigure(context, body, JACKETS[i]); });
     for (const stone of game.stones) {
@@ -157,17 +161,42 @@ export class Renderer {
     context.globalAlpha = 1;
   }
 
-  /** Shows who's active, and the grip they have left */
-  private rings ({ grip }: Climber, body: Body, active: boolean): void {
+  /** Round a hold, or all along a ledge */
+  private outline (hold: Hold): void {
+    const { context } = this;
+    const { x, y, half = 0 } = hold;
+    if (hold.kind === 'ledge') {
+      context.strokeStyle = PICKED;
+      context.lineWidth = 0.09;
+      context.strokeRect(x - half - 0.1, y - LEDGE_TOP - 0.3, 2 * half + 0.2, 0.4);
+    } else {
+      this.ring(hold, 0.36, PICKED, 0.09);
+    }
+  }
+
+  /** Shows who's active, and the grip they have left. With someone on their rope, a mark shows what pulling them up takes. */
+  private rings (game: Game, climber: Climber, body: Body, active: boolean): void {
+    const { grip } = climber;
+    const carrying = game.out && climber === game.partner;
+    const end = (part: number): number => Math.PI / 2 - 2 * Math.PI * Math.max(0, part);
     const { context } = this;
     if (active) {
       this.ring(body, RING);
     }
     if (grip < 1) {
-      context.strokeStyle = grip < 0.4 ? '#ff4d4d' : '#7ddc7d';
+      context.strokeStyle = (carrying ? !game.canPullUp : grip < 0.4) ? '#ff4d4d' : '#7ddc7d';
       context.lineWidth = 0.1;
       context.beginPath();
-      context.arc(body.x, body.y, RING + 0.12, Math.PI / 2, Math.PI / 2 - 2 * Math.PI * Math.max(0, grip), true);
+      context.arc(body.x, body.y, RING + 0.12, Math.PI / 2, end(grip), true);
+      context.stroke();
+    }
+    if (carrying) {
+      const [cos, sin] = [Math.cos(end(game.haulCost)), Math.sin(end(game.haulCost))];
+      context.strokeStyle = '#fff';
+      context.lineWidth = 0.06;
+      context.beginPath();
+      context.moveTo(body.x + (RING + 0.02) * cos, body.y + (RING + 0.02) * sin);
+      context.lineTo(body.x + (RING + 0.24) * cos, body.y + (RING + 0.24) * sin);
       context.stroke();
     }
   }
@@ -209,10 +238,10 @@ export class Renderer {
     context.stroke();
   }
 
-  private ring ({ x, y }: Point, radius: number): void {
+  private ring ({ x, y }: Point, radius: number, color = '#fff', width = 0.05): void {
     const { context } = this;
-    context.strokeStyle = '#fff';
-    context.lineWidth = 0.05;
+    context.strokeStyle = color;
+    context.lineWidth = width;
     context.beginPath();
     context.arc(x, y, radius, 0, 2 * Math.PI);
     context.stroke();

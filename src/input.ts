@@ -20,8 +20,11 @@ export function holdAt (game: Game, point: Point): Hold | undefined {
   return near.sort((a, b) => away(point, a) - away(point, b))[0];
 }
 
-/** What a press is for: a hold to climb to, a change to the other climber, or null for the rope */
-export function pressed (game: Game, point: Point): Hold | 'swap' | null {
+/** A hold to climb to, or a change to the other climber */
+export type Target = Hold | 'swap';
+
+/** What a press on the wall is for, or null for nothing. During a swing, a press anywhere lets go instead. */
+export function pressed (game: Game, point: Point): Target | null {
   const { climber, partner, active } = game;
   // Where they share a ledge they're drawn side by side, the first on the left
   const isPartner = climber.hold !== null && partner.hold !== null && distance(point, partner) <= 2 * TAP &&
@@ -45,13 +48,23 @@ export function pick (game: Game, from: Hold | undefined, [dx, dy]: readonly [nu
   return best ?? from;
 }
 
+/** What the rope button does now, and whether it can */
+export function ropeButton (game: Game): { label: string, works: boolean } {
+  if (game.out) {
+    return { label: 'Pull up', works: game.canPullUp };
+  }
+  const { climbers, climber: { air }, wall } = game;
+  const high = climbers.some(({ hold }) => hold !== null && hold !== wall.holds[0]);
+  return { label: 'Rope', works: high && air !== 'flying' && air !== 'falling' && !game.won };
+}
+
 /** What to do now, in a few words */
 export function hint (game: Game): string {
   const { climbers, wall, climber } = game;
   switch (climber.air) {
-    case 'lowering': return 'Release to set the rope';
-    case 'swinging': return 'Click to let go';
-    case 'hanging': return game.tooLow ? 'Too low to swing far: click a lit hold' : 'Hold to swing again, or click a lit hold';
+    case 'lowering': return game.out ? '' : 'Release to set the rope';
+    case 'swinging': return game.canPullUp ? 'Click the wall to let go' : 'Too tired to pull them up: click the wall to let go';
+    case 'hanging': return game.tooLow ? 'Too low to swing far: click a lit hold' : 'Hold Rope to swing again, or click a lit hold';
     case 'hauled': return 'Pulling them back up';
     case null: break;
     default: return '';
@@ -60,7 +73,7 @@ export function hint (game: Game): string {
     return 'Click a hold to climb to it';
   }
   if (game.ready) {
-    return game.tooLow ? 'Climb higher: the rope is too short to swing far from here' : 'Hold on empty wall to lower a climber';
+    return game.tooLow ? 'Climb higher: the rope is too short to swing far from here' : 'Hold Rope to lower a climber';
   }
   return '';
 }

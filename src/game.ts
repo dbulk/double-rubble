@@ -28,9 +28,9 @@ const DEEP = 7; // how far below their partner someone is gone
 const REST = 0.25; // grip a second, of 1
 const LEDGE_REST = 1;
 const CARRY = 0.07; // with someone on the rope, which leaves time for two good moments to let go
+const HAUL_COST = 0.05; // grip it takes to pull someone up a meter. With less than that left, it's too late to.
 const LEDGE_CARRY = 0.06;
 const FRESH = 0.3; // the least they have after a grab
-const TIRED = 0.1; // they pull their partner up at this
 const READY = 0.65; // the least they have to start with, so there's always time for a swing
 const JOLT = 300; // the speed squared that takes all the grip there is
 /** The fastest jolt each hold takes */
@@ -45,7 +45,7 @@ const WARNING = 1.2;
 const ROCKFALL = [6, 11]; // the least and most time between them
 const ABOVE = 6; // how far over the higher climber they start
 
-export type GameEvent = 'moved' | 'swapped' | 'lowered' | 'swung' | 'flew' | 'grabbed' | 'tired' | 'pulled' |
+export type GameEvent = 'moved' | 'swapped' | 'lowered' | 'swung' | 'flew' | 'grabbed' | 'hauled' | 'dropped' | 'pulled' |
   'fell' | 'caught' | 'died' | 'cracked' | 'broke' | 'rumble' | 'hit' | 'lost' | 'camp' | 'won';
 
 /**
@@ -228,7 +228,10 @@ export class Game {
     return true;
   }
 
-  /** Lets the lower climber down from the higher one while it's held, to run off to the left (-1) or right (1). Waits until they're ready. */
+  /**
+   * Lets the lower climber down from the higher one while it's held, to run off to the left (-1) or right (1), or
+   * towards the middle of the wall. Waits until they're ready.
+   */
   lower (direction = 0): void {
     this.pressed = 0;
     this.direction = Math.sign(direction);
@@ -245,12 +248,35 @@ export class Game {
     if (this.climber.air !== 'swinging') {
       return false;
     }
-    this.climber.air = 'flying';
-    this.left = null;
-    this.passing.clear();
-    this.wall.holds.filter((hold) => passes(this.partner, this.climber, hold)).forEach((hold) => this.passing.add(hold));
+    this.release();
     this.counts.throws++;
     this.events.push('flew');
+    return true;
+  }
+
+  /** Whether someone is out on a rope that has been set, to let go of or be pulled back up */
+  get out (): boolean {
+    const { air } = this.climber;
+    return air === 'swinging' || (air === 'lowering' && !this.paying);
+  }
+
+  /** The grip it would take to pull up whoever is on the rope */
+  get haulCost (): number {
+    return HAUL_COST * distance(this.climber, this.partner);
+  }
+
+  get canPullUp (): boolean {
+    return this.out && this.partner.grip > this.haulCost;
+  }
+
+  /** Calls off a swing: the one on the rope is pulled back up, if their partner has the grip left for it */
+  pullUp (): boolean {
+    if (!this.canPullUp) {
+      return false;
+    }
+    this.partner.grip -= this.haulCost;
+    this.climber.air = 'hauled';
+    this.events.push('hauled');
     return true;
   }
 
@@ -321,6 +347,27 @@ export class Game {
     this.leave(from);
   }
 
+  /** The one climbing comes off the rope */
+  private release (): void {
+    this.climber.air = 'flying';
+    this.left = null;
+    this.passing.clear();
+    this.wall.holds.filter((hold) => passes(this.partner, this.climber, hold)).forEach((hold) => this.passing.add(hold));
+  }
+
+  /** Someone with no grip left loses their partner if they have them on the rope, and otherwise their hold */
+  private giveOut (i: 0 | 1): void {
+    const { air } = this.climbers[other(i)];
+    if (air === 'lowering' || air === 'swinging' || air === 'hauled') {
+      this.climbers[i].grip = 0;
+      this.paying = false;
+      this.release();
+      this.events.push('dropped');
+    } else {
+      this.comeOff(i);
+    }
+  }
+
   private arrived ({ x, y, hold }: Climber): boolean {
     return hold !== null && x === hold.x && y === hold.y;
   }
@@ -381,11 +428,6 @@ export class Game {
     const ledge = hold.kind === 'ledge';
     const change = carrying ? ledge ? -LEDGE_CARRY : -CARRY : ledge ? LEDGE_REST : REST;
     climber.grip = Math.min(1, climber.grip + change * dt);
-    if (carrying && climber.grip <= TIRED) {
-      partner.air = 'hauled';
-      this.paying = false;
-      this.events.push('tired');
-    }
     if (hold.kind === 'loose' || (hold.kind === 'crumbling' && carrying)) {
       const strain = this.strain.get(hold) ?? 0;
       if (strain === 0) {
@@ -397,7 +439,7 @@ export class Game {
       }
     }
     if (climber.grip <= 0 && climber.hold !== null) {
-      this.comeOff(i);
+      this.giveOut(i);
     }
   }
 
@@ -424,8 +466,7 @@ export class Game {
     if (climber.air === 'flying' || climber.air === 'falling') {
       this.fly(i, dt);
     } else if (climber.air === 'hauled') {
-      const ledge = partner.hold?.kind === 'ledge';
-      if (this.approach(climber, { x: partner.x, y: partner.y - (ledge ? 0 : SHORTEST) }, HAUL_SPEED * dt)) {
+      if (this.approach(climber, { x: partner.x, y: partner.y - (this.grounded(partner) ? 0 : SHORTEST) }, HAUL_SPEED * dt)) {
         this.join(climber, partner);
         this.events.push('pulled');
       }
@@ -503,11 +544,15 @@ export class Game {
     this.join(this.climbers[i], partner);
   }
 
-  /** Ends up with a partner: beside them on a ledge, and hanging below them anywhere else. Either way they have a rest. */
+  private grounded ({ hold }: Climber): boolean {
+    return hold === this.wall.holds[0];
+  }
+
+  /** Ends up hanging below a partner, who has a rest. That goes for a ledge too, which they have to climb onto. Only on the ground is there no room below. */
   private join (climber: Climber, partner: Climber): void {
-    const ledge = partner.hold?.kind === 'ledge';
+    const ground = this.grounded(partner);
     Object.assign(climber, {
-      x: partner.x, y: partner.y - (ledge ? 0 : SHORTEST), vx: 0, vy: 0, hold: ledge ? partner.hold : null, air: ledge ? null : 'hanging'
+      x: partner.x, y: partner.y - (ground ? 0 : SHORTEST), vx: 0, vy: 0, hold: ground ? partner.hold : null, air: ground ? null : 'hanging'
     });
     partner.grip = 1;
   }
@@ -587,7 +632,7 @@ export class Game {
       } else if (climber.hold.kind !== 'ledge') {
         climber.grip -= STONE_HIT;
         if (climber.grip <= 0) {
-          this.comeOff(i);
+          this.giveOut(i);
         }
       }
       return;
