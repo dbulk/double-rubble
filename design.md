@@ -14,7 +14,7 @@ You control two climbers on one rope. One holds on while the other climbs, then 
 
 ## Where it is now
 
-A wall 22 meters high with a camp halfway and simple jointed climbers. A wall in `src/wall.ts` is everything about a level: holds, spikes and scenery. `src/mountain.ts` draws the mountains, `src/cliff.ts` the face, in sections 2 meters tall so a wall can be any height, and `src/rocks.ts` the holds. The face is calm and dark around the holds, and only they have a dark line round them. Each kind of hold has its own shape as well as color. Holds far out to the sides, too far to climb to, keep it from looking like a track. Its holds are in groups too far apart to climb between.
+Twenty walls, from 17 to 52 meters high, and simple jointed climbers. A wall is everything about a level: holds, spikes and scenery. `src/wall.ts` says what's in one, and `src/walls.ts` has them all. `src/mountain.ts` draws the mountains, `src/cliff.ts` the face, in sections 2 meters tall so a wall can be any height, and `src/rocks.ts` the holds. The face is calm and dark around the holds, and only they have a dark line round them. Each kind of hold has its own shape as well as color. Holds far out to the sides, too far to climb to, keep it from looking like a track. Its holds are in groups too far apart to climb between.
 
 - Hold the Rope button to lower the climber who's below, and release to set the rope. They run to and fro, and the swing gets wider. Click the wall to let go, and they fly on as they were going, to a hold or to their death.
 - So there are two choices, how far down and when, while the one holding on gets tired. Pull up, on the same button, calls it off: the other hangs just below, ready to swing again. It takes grip, more on a longer rope, so there's a point where it's too late. When the grip runs out, they drop the other. Two never share a hold, except a ledge.
@@ -25,8 +25,17 @@ A wall 22 meters high with a camp halfway and simple jointed climbers. A wall in
 - Three lives, back to three at a camp, but not by going back with the Camp button. Whoever dies comes back to hang below their partner, the same as when a swing is called off. That goes for a ledge too, which they then have to climb onto. With none left, it's back to the camp.
 - A throw lands lower than the one holding on, unless there's a spike. Height comes from climbing the next group of holds.
 - One rope with two limits, close together: 4.5 meters for a swing and 5.5 between two on the wall, so jumping off gains a little. Holds further than that from the one holding on fade during a swing, and can't be grabbed.
-- The rope only gets longer while it's let out, and stops at the end. Full length works from every hold on this wall that's high enough. A later one could need a shorter rope.
+- The rope only gets longer while it's let out, and stops at the end. Full length works from every hold on the first wall that's high enough.
 - `test/player.ts` works out how long there is to let go for each gap, which is 0.5 to 1 second at the best length of rope. Some come on the first pass, after about 1.5 seconds, and others only on the second, after 5 or 6.
+
+The walls after the first get harder by leading the wrong way, more than by having less to hold:
+
+- A tower with nothing at the top, so they climb back down to where the way on is. A camp can be up one of these too.
+- A way that goes up, over and down before it goes on, or a camp where the only way is down.
+- Bad holds that break behind them, with a choice before it. The wrong one is a dead end that only Camp gets them out of.
+- A wall that needs its bad holds has `spares` set, so that random rockfall leaves them alone. Otherwise bad luck would send players back to camp, and not a wrong turn. What the climbers break still takes the holds below.
+- `test/survey.ts` looks at every place both can get to. It finds how far down the way goes, how far back a wrong turn is, and how high a dead end goes. `test/each-wall.ts` holds each wall to what it's about, and to at least 0.3 seconds to let go in for each jump.
+- All of them can be picked from the start, with nothing to unlock.
 
 Two versions didn't work: climbing from hold to hold with falls caught by themselves, which played as clicking in order, and working the rope in and out to build a swing, which nobody could control.
 
@@ -64,5 +73,6 @@ Finish the gray prototype of one wall, with circles for climbers, the three kind
 
 ## Open
 
+- Whether the walls are in the right order. It goes by the simulated player, who always knows the way, so it can't say how confusing a wall is.
 - Whether it's fun now, with spikes, one-handed grabs and a rest that matters. The simulated player says what can be done, not how it feels.
 - Whether there are public scores, and for what. The game has none for now.

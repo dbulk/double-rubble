@@ -4,20 +4,21 @@ import { Game } from './game.ts';
 import { keyDirection, pick, pressed, ropeButton, type Target } from './input.ts';
 import { logo } from './logo.ts';
 import { Loop } from './loop.ts';
-import { climberPicker, readPair } from './picker.ts';
+import { climberPicker, readPair, wallPicker } from './picker.ts';
 import { seeded } from './random.ts';
 import { Renderer } from './renderer.ts';
 import { Sound } from './sound.ts';
 import styles from './styles.ts';
-import { FIRST_WALL, WALLS, type Hold } from './wall.ts';
+import type { Hold, Wall } from './wall.ts';
+import { WALLS } from './walls.ts';
 
-const HELP = 'Get both climbers to the flag. Hold Rope to swing, press the wall to let go. Tap Rope to pull up.';
+const HELP = 'Get both climbers to the flag. Hold Rope to swing, press the wall to let go. Tap Rope to pull up. No way on? Climb back down, or go back to camp.';
 
 const SURE = 3000; // ms to press Camp again in
 const SHARPENS = 16; // frames, more than there are parts of the rock in view
 const FINGER = 22; // pixels a press can be off by, where the wall is small
 
-const newClimb = (): Game => new Game(FIRST_WALL, seeded(Math.floor(Math.random() * 2 ** 32)));
+const newClimb = (wall: Wall): Game => new Game(wall, seeded(Math.floor(Math.random() * 2 ** 32)));
 
 const clock = (time: number): string => `${Math.floor(time / 60)}:${String(Math.floor(time % 60)).padStart(2, '0')}`;
 
@@ -25,14 +26,17 @@ class GameElement extends Shell {
   protected readonly sound = new Sound(this.volume);
   protected readonly logo = logo;
   protected readonly backdrop = makeClimb();
-  private game = newClimb();
+  private wall = WALLS.find(({ id }) => id === this.store.load('wall')) ?? WALLS[0]; // for the next game
+  private game = newClimb(this.wall);
+  private climbed = false; // whether the wall there is was just climbed, and the next one comes after the message
   private begun = false; // whether there's a climb to come back to
   private asked = -Infinity; // when Camp was pressed, as it takes a second press
   private chosen = readPair(this.store.load('climbers')); // for the next game
-  protected readonly choices = climberPicker(this.chosen, (pair) => {
-    this.chosen = pair;
-    this.store.save('climbers', pair.map(({ id }) => id));
-  });
+  private readonly walls = wallPicker(WALLS, this.wall, ({ id }) => {
+    const best = this.bests[id];
+    return best === undefined ? '' : `Climbed in ${clock(best)}`;
+  }, (wall) => { this.pickWall(wall); });
+  protected readonly choices = document.createElement('div');
   private readonly renderer = new Renderer(this.chosen);
   private picked: Hold | undefined;
   private mouse: { x: number, y: number } | undefined; // on the page, while it's over the wall and in use
@@ -45,6 +49,11 @@ class GameElement extends Shell {
 
   constructor () {
     super({ name: 'Double Rubble', prefix: 'double-rubble:', styles, countIn: true });
+    this.choices.className = 'choices';
+    this.choices.append(this.walls.element, climberPicker(this.chosen, (pair) => {
+      this.chosen = pair;
+      this.store.save('climbers', pair.map(({ id }) => id));
+    }));
     const { canvas } = this.renderer;
     canvas.role = 'img';
     canvas.addEventListener('pointerdown', (event) => {
@@ -76,13 +85,30 @@ class GameElement extends Shell {
     this.draw();
   }
 
+  /** The best time on each wall that has been climbed */
+  private get bests (): Partial<Record<string, number>> {
+    return (this.store.load('best') ?? {}) as Partial<Record<string, number>>;
+  }
+
+  private pickWall (wall: Wall): void {
+    this.wall = wall;
+    this.store.save('wall', wall.id);
+  }
+
   protected newGame (): void {
-    this.game = newClimb();
+    this.game = newClimb(this.wall);
+    this.climbed = false;
     this.begun = true;
     this.picked = undefined;
     this.renderer.looks = this.chosen;
     this.renderer.jump();
     this.draw();
+  }
+
+  protected startCount (): void {
+    if (this.climbed) {
+      this.newGame();
+    }
   }
 
   protected setPlaying (playing: boolean): void {
@@ -103,6 +129,7 @@ class GameElement extends Shell {
     const { game, climbers } = (this.store.load('climb') ?? {}) as { game?: unknown, climbers?: unknown };
     const saved = Game.load(WALLS, game, seeded(Math.floor(Math.random() * 2 ** 32)));
     this.begun = saved !== null;
+    this.climbed = false;
     if (saved !== null) {
       this.game = saved;
       this.picked = undefined;
@@ -129,7 +156,7 @@ class GameElement extends Shell {
   }
 
   protected pauseContent (): Content {
-    return this.helpContent();
+    return [`${WALLS.indexOf(this.game.wall) + 1}. ${this.game.wall.name}`, ...this.helpContent()];
   }
 
   protected keyDown (event: KeyboardEvent): void {
@@ -248,18 +275,30 @@ class GameElement extends Shell {
       } else if (event === 'camp') {
         this.keep();
       } else if (event === 'won') {
-        const { throws, grabs, deaths, lost } = game.counts;
-        const { id } = game.wall;
-        const best = (this.store.load('best') ?? {}) as Partial<Record<string, number>>;
-        const before = best[id];
-        const isBest = before === undefined || game.time < before;
-        if (isBest) {
-          this.store.save('best', { ...best, [id]: game.time });
-        }
-        this.finish('You made it to the top', {
-          note: `Time: ${clock(game.time)}\n${isBest ? 'Your best yet!' : `Your best: ${clock(before)}`}\n\nJumps: ${throws}\nCaught a hold: ${grabs}\nLives lost: ${deaths}\nBack to camp: ${lost}`
-        });
+        this.win();
       }
+    }
+  }
+
+  /** On to the next wall, unless this was the last */
+  private win (): void {
+    const { time, wall, counts: { throws, grabs, deaths, lost } } = this.game;
+    const { bests } = this;
+    const before = bests[wall.id];
+    const isBest = before === undefined || time < before;
+    if (isBest) {
+      this.store.save('best', { ...bests, [wall.id]: time });
+    }
+    const title = 'You made it to the top';
+    const note = `Time: ${clock(time)}\n${isBest ? 'Your best yet!' : `Your best: ${clock(before)}`}\n\nJumps: ${throws}\nCaught a hold: ${grabs}\nLives lost: ${deaths}\nBack to camp: ${lost}`;
+    const next = WALLS[WALLS.indexOf(wall) + 1] as Wall | undefined;
+    this.pickWall(next ?? wall);
+    this.walls.show(this.wall);
+    if (next === undefined) {
+      this.finish(title, { note });
+    } else {
+      this.interrupt(title, [note, `Next: ${next.name}`], 'Next Wall');
+      this.climbed = true;
     }
   }
 

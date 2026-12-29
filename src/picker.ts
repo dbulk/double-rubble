@@ -1,5 +1,6 @@
 import { CHEST, drawFigure, type Look } from './figure.ts';
 import { LOOKS } from './looks.ts';
+import type { Wall } from './wall.ts';
 
 export type Pair = readonly [Look, Look];
 
@@ -50,4 +51,36 @@ export function climberPicker (pair: Pair, onPick: (pair: Pair) => void): HTMLEl
   title.textContent = 'Pick two climbers';
   row.append(title, ...buttons);
   return row;
+}
+
+/** The wall to climb next, with a button to either side for the one before and after. note is for what goes with a name, such as a time. */
+export function wallPicker (walls: readonly Wall[], chosen: Wall, note: (wall: Wall) => string, onPick: (wall: Wall) => void): { element: HTMLElement, show: (wall: Wall) => void } {
+  const row = document.createElement('div');
+  row.className = 'walls';
+  row.role = 'group';
+  row.ariaLabel = 'Pick a wall';
+  const text = document.createElement('p');
+  text.setAttribute('aria-live', 'polite');
+  const button = (label: string, sign: string, by: number): HTMLButtonElement => {
+    const made = document.createElement('button');
+    made.type = 'button';
+    made.textContent = sign;
+    made.setAttribute('aria-label', label);
+    made.addEventListener('click', () => {
+      const next = walls[(walls.indexOf(chosen) + by + walls.length) % walls.length];
+      show(next);
+      onPick(next);
+    });
+    return made;
+  };
+  const show = (wall: Wall): void => {
+    chosen = wall;
+    const [name, more] = [document.createElement('b'), document.createElement('small')];
+    name.textContent = `${walls.indexOf(wall) + 1}. ${wall.name}`;
+    more.textContent = note(wall);
+    text.replaceChildren(name, more);
+  };
+  show(chosen);
+  row.append(button('Wall before', '‹', -1), text, button('Next wall', '›', 1));
+  return { element: row, show };
 }

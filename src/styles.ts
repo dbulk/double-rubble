@@ -5,6 +5,11 @@ header button { min-width: calc(66 * var(--px)); }
 .page { height: 100%; display: flex; flex-direction: column; padding: calc(10 * var(--px)); }
 .page canvas { flex: 1; width: 100%; min-height: 0; touch-action: none; user-select: none; -webkit-user-select: none; }
 
+.walls { display: flex; align-items: center; justify-content: center; }
+.walls p { width: calc(190 * var(--px)); margin: 0; }
+.walls :is(b, small) { display: block; }
+.walls small { opacity: .85; }
+.under .walls button { width: calc(44 * var(--px)); padding: 0; font-size: calc(26 * var(--px)); }
 .climbers p { width: 100%; margin: 0; font-size: calc(15 * var(--px)); opacity: .85; }
 .under .climbers button { width: calc(52 * var(--px)); height: calc(52 * var(--px)); padding: 0; overflow: hidden; }
 .start .climbers canvas { position: static; display: block; border-radius: calc(2 * var(--px)); }

@@ -43,7 +43,7 @@ const CRUMBLE = 6; // how long a crumbling hold takes the weight of two
 const STONE_SPEED = 9;
 const STONE_HIT = 0.45; // grip lost
 const STONE_SLOWS = 0.4; // the speed left to someone in the air
-const STONE_SIZE = 0.45; // how near it has to come
+export const STONE_SIZE = 0.45; // how near it has to come
 const WARNING = 1.2;
 const ROCKFALL = [5, 9]; // the least and most time between them
 const ABOVE = 6; // how far over the higher climber they start
@@ -80,6 +80,8 @@ export interface Stone {
   wait: number
   /** Whether it has hit someone, and is on its way out */
   spent: boolean
+  /** Whether it leaves the holds alone */
+  spares?: boolean
 }
 
 const other = (i: 0 | 1): 0 | 1 => i === 0 ? 1 : 0;
@@ -739,7 +741,7 @@ export class Game {
       if (climbers.some(({ hold }) => hold?.kind !== 'ledge')) { // it's quiet at a camp
         const near = climbers[this.random() < 0.5 ? 0 : 1];
         const x = Math.min(wall.width - 0.5, Math.max(0.5, near.x + (this.random() - 0.5) * 1.6));
-        this.stones.push({ x, y: Math.max(climbers[0].y, climbers[1].y) + ABOVE, vx: 0, vy: 0, wait: WARNING, spent: false });
+        this.stones.push({ x, y: Math.max(climbers[0].y, climbers[1].y) + ABOVE, vx: 0, vy: 0, wait: WARNING, spent: false, ...wall.spares === true && { spares: true } });
         this.events.push('rumble');
       }
     }
@@ -776,6 +778,9 @@ export class Game {
           this.giveOut(i);
         }
       }
+      return;
+    }
+    if (stone.spares === true) {
       return;
     }
     // It takes anything that isn't solid with it
