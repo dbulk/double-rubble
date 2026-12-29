@@ -1,8 +1,10 @@
 import { reducedMotion } from '@dbulk/game-shell';
 import { drawFigure, type Look } from './figure.ts';
-import { LIVES, LOOSE, spans, type Climber, type Game, type Stone } from './game.ts';
+import { LIVES, spans, type Climber, type Game, type Stone } from './game.ts';
 import { hint, type Target } from './input.ts';
 import { LEDGE_TOP, Motion, type Body } from './motion.ts';
+import { Mountain } from './mountain.ts';
+import { drawHold, drawStone } from './rocks.ts';
 import { SIDE, type Hold, type Point, type Wall } from './wall.ts';
 
 const PICKED = '#ffe98a';
@@ -10,8 +12,10 @@ const RING = 0.5; // meters, round the active climber
 const VIEW = 9; // meters of wall that always show, from bottom to top
 const BELOW = 3.7; // meters from the middle of the view to the lower climber, at most
 const ABOVE = 1; // and to the higher one, which leaves room for the longest swing
+const BASE = 1.4; // meters of snow that show below the wall, with room for the hint
 const BEYOND = 0.35; // how solid the holds the rope is too short for look during a swing
 const FOLLOW = 4; // how fast the view catches up with the climbers
+const LIGHT = 0.8; // and the light, which is slower
 const ROPE_SAFE = '#ffd23f';
 const ROPE_UNSAFE = '#ff4d4d';
 
@@ -21,7 +25,9 @@ export class Renderer {
   looks: readonly [Look, Look];
   private readonly context = this.canvas.getContext('2d') as CanvasRenderingContext2D;
   private readonly motion = new Motion();
-  private wide = 0; // pixels the wall takes up
+  private climbed: number | undefined; // how high the higher climber is, which sets the time of day
+  private mountain: Mountain | undefined;
+  private scenery: Wall | undefined; // what that was made for
   private middle: number | undefined; // how far up the wall the view is
 
   constructor (looks: readonly [Look, Look]) {
@@ -37,6 +43,7 @@ export class Renderer {
   /** Goes straight to the climbers with the next draw */
   jump (): void {
     this.middle = undefined;
+    this.climbed = undefined;
     this.motion.reset();
   }
 
@@ -64,14 +71,18 @@ export class Renderer {
     }
     const scale = this.scale(wall, width, height);
     const tall = height / scale;
-    this.wide = (wall.width + 2 * SIDE) * scale;
     this.follow(game, tall, elapsed);
     const middle = this.middle as number;
     context.setTransform(1, 0, 0, 1, 0, 0);
-    context.clearRect(0, 0, width, height);
+    if (this.mountain === undefined || this.scenery !== wall) {
+      this.mountain = new Mountain(wall);
+      this.scenery = wall;
+    }
+    const up = Math.max(0, Math.min(1, (this.climbed as number) / wall.holds[wall.holds.length - 1].y));
+    this.mountain.drawFar(context, width, height, up, reducedMotion() ? 0 : game.time);
     context.setTransform(scale, 0, 0, -scale, width / 2 - wall.width / 2 * scale, height / 2 + middle * scale);
-    context.fillStyle = '#4b5157';
-    context.fillRect(-SIDE, 0, wall.width + 2 * SIDE, wall.height);
+    const half = width / 2 / scale;
+    this.mountain.drawFace(context, scale, up, wall.width / 2 - half, wall.width / 2 + half);
 
     for (const hold of wall.holds) {
       if (!game.gone.has(hold)) {
@@ -111,12 +122,15 @@ export class Renderer {
       context.fillStyle = '#fff';
       context.fillText(text, width / 2, height - size);
     }
-    const left = width / 2 - this.wide / 2;
+    // On the right, as the header is on the left in a wide box
     for (let i = 0; i < LIVES; i++) {
       context.fillStyle = i < game.lives ? '#ffd23f' : '#00000060';
       context.beginPath();
-      context.arc(left + size * (1 + 1.2 * i), size, size * 0.45, 0, 2 * Math.PI);
+      context.arc(width - size * (1 + 1.2 * (LIVES - 1 - i)), size, size * 0.45, 0, 2 * Math.PI);
       context.fill();
+      context.strokeStyle = '#23282d';
+      context.lineWidth = size * 0.12;
+      context.stroke();
     }
   }
 
@@ -128,40 +142,18 @@ export class Renderer {
 
   private follow ({ climbers, wall }: Game, tall: number, elapsed: number): void {
     const aim = this.focus(climbers);
-    const goal = tall >= wall.height ? wall.height / 2 : Math.min(wall.height - tall / 2, Math.max(tall / 2, aim));
+    const goal = tall >= wall.height + BASE ? (wall.height - BASE) / 2 : Math.min(wall.height - tall / 2, Math.max(tall / 2 - BASE, aim));
+    const highest = Math.max(...climbers.map(({ y }) => y));
+    this.climbed = this.climbed === undefined ? highest : highest + (this.climbed - highest) * Math.exp(-LIGHT * elapsed);
     this.middle = this.middle === undefined ? goal : goal + (this.middle - goal) * Math.exp(-FOLLOW * elapsed);
   }
 
   private hold (game: Game, hold: Hold): void {
     const { context } = this;
-    const { x, y, kind, half = 0 } = hold;
-    const reachable = game.canReach(hold);
     const { climber: { air }, partner } = game;
     const swings = air === 'lowering' || air === 'swinging' || air === 'flying';
     context.globalAlpha = swings && partner.hold !== null && !spans(partner, hold) ? BEYOND : 1;
-    context.beginPath();
-    if (kind === 'ledge') {
-      context.fillStyle = reachable ? '#e3e6e8' : '#8b9299';
-      context.rect(x - half, y - LEDGE_TOP - 0.2, 2 * half, 0.2);
-    } else if (kind === 'solid') {
-      context.fillStyle = reachable ? '#e3e6e8' : '#8b9299';
-      context.arc(x, y, 0.18, 0, 2 * Math.PI);
-    } else if (kind === 'loose') {
-      // A wedge, that shakes more the sooner it goes
-      const shake = 0.07 * (game.strain.get(hold) ?? 0) / LOOSE;
-      const dx = x + shake * Math.sin(game.time * 70);
-      context.fillStyle = reachable ? '#ffab6b' : '#a3704a';
-      context.moveTo(dx - 0.24, y + 0.18);
-      context.lineTo(dx + 0.24, y + 0.18);
-      context.lineTo(dx, y - 0.24);
-    } else {
-      // In pieces already
-      context.fillStyle = reachable ? '#e6d9a8' : '#968c68';
-      for (const [dx, dy] of [[-0.12, 0.1], [0.12, 0.1], [-0.12, -0.12], [0.12, -0.12]]) {
-        context.rect(x + dx - 0.09, y + dy - 0.09, 0.18, 0.18);
-      }
-    }
-    context.fill();
+    drawHold(context, game, hold);
     context.globalAlpha = 1;
   }
 
@@ -206,21 +198,17 @@ export class Renderer {
   }
 
   /** Dust at the top of the view shows where one is about to fall */
-  private stone ({ x, y, wait }: Stone, top: number, time: number): void {
+  private stone (stone: Stone, top: number, time: number): void {
     const { context } = this;
+    if (stone.wait <= 0) {
+      drawStone(context, stone, time);
+      return;
+    }
+    context.fillStyle = '#ffd9b0';
     context.beginPath();
-    if (wait > 0) {
-      context.fillStyle = '#ffd9b0';
-      for (let i = 0; i < 5; i++) {
-        const fallen = (time * 1.5 + i * 0.37) % 1;
-        context.rect(x + (i - 2) * 0.13, top - fallen, 0.09, 0.09);
-      }
-    } else {
-      context.fillStyle = '#1f2326';
-      context.strokeStyle = '#d0c4b4';
-      context.lineWidth = 0.05;
-      context.arc(x, y, 0.2, 0, 2 * Math.PI);
-      context.stroke();
+    for (let i = 0; i < 5; i++) {
+      const fallen = (time * 1.5 + i * 0.37) % 1;
+      context.rect(stone.x + (i - 2) * 0.13, top - fallen, 0.09, 0.09);
     }
     context.fill();
   }
