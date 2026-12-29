@@ -2,6 +2,16 @@ export default `
 .page { height: 100%; display: flex; flex-direction: column; padding: calc(10 * var(--px)); }
 .page canvas { flex: 1; width: 100%; min-height: 0; touch-action: none; user-select: none; -webkit-user-select: none; }
 
+.climbers p { width: 100%; margin: 0; font-size: calc(15 * var(--px)); opacity: .85; }
+.under .climbers button { width: calc(52 * var(--px)); height: calc(52 * var(--px)); padding: 0; overflow: hidden; }
+.start .climbers canvas { position: static; display: block; border-radius: calc(2 * var(--px)); }
+.under .climbers button { border: calc(4 * var(--px)) solid transparent; background: #8d979f; }
+.under .climbers [aria-pressed=true] { border-color: var(--accent); background: #cfe2f7; }
+@container (max-height: 400px) {
+  .climbers p { display: none; }
+  .under .climbers button { width: calc(44 * var(--px)); height: calc(44 * var(--px)); }
+}
+
 /* Held down, so it has to be easy to find without looking */
 .rope {
   align-self: center;

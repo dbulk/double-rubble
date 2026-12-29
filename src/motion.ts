@@ -322,6 +322,7 @@ export class Motion {
     const { x, y } = this.towards(body, hold, 1);
     body.lead = Math.abs(x) < 0.15 ? body.lead : x > 0 ? 1 : 0;
     const reach = { x: hold.x - body.x, y: hold.y - body.y };
+    body.facing = body.lead === 1 ? 1 : -1;
     const push = { x: -x * 0.3 + (body.lead === 1 ? -0.22 : 0.22), y: -y * 0.35 };
     const step = { x: x * 0.2 + (body.lead === 1 ? 0.2 : -0.2), y: -0.3 };
     const drive = { x: -x * 0.35, y: -CHEST - 0.55 * Math.max(0.6, Math.abs(y)) };
@@ -339,6 +340,7 @@ export class Motion {
     const shake = (at: number): number => calm ? 0 : SHAKE * tired * Math.sin(this.time * 55 + at * 2);
     const grabs = { x: hold.x - body.x, y: hold.y - body.y };
     const side = body.lead === 1 ? 1 : -1;
+    body.facing = side;
     const free = rope ?? { x: -side * 0.36, y: 0.16 };
     const other = { x: free.x + shake(1), y: free.y + shake(2) };
     // Feet are on the rock below the hold, and come off it when the body swings away
@@ -391,6 +393,7 @@ export class Motion {
       const [x, y] = [to.x / far, to.y / far];
       const reach = Math.min(far, ARM + CHEST);
       body.lead = x > 0 ? 1 : 0;
+      body.facing = x > 0 ? 1 : -1;
       return {
         lean: clamp(Math.atan2(x, Math.max(0.2, y + 0.4)), 1),
         hands: [{ x: x * reach - 0.06, y: y * reach + 0.04 }, { x: x * reach + 0.06, y: y * reach - 0.04 }],
@@ -402,6 +405,7 @@ export class Motion {
       return this.flailing(body, calm);
     }
     const ahead = body.vx < 0 ? -1 : 1;
+    body.facing = ahead;
     return {
       lean: ahead * 0.45,
       hands: [{ x: ahead * 0.3 - 0.06, y: -0.1 }, { x: ahead * 0.3 + 0.06, y: -0.06 }],

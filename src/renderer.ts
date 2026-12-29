@@ -1,11 +1,10 @@
 import { reducedMotion } from '@dbulk/game-shell';
-import { drawFigure } from './figure.ts';
+import { drawFigure, type Look } from './figure.ts';
 import { LIVES, LOOSE, spans, type Climber, type Game, type Stone } from './game.ts';
 import { hint, type Target } from './input.ts';
 import { LEDGE_TOP, Motion, type Body } from './motion.ts';
 import { SIDE, type Hold, type Point, type Wall } from './wall.ts';
 
-const JACKETS = ['#e8542f', '#2f9be8'] as const;
 const PICKED = '#ffe98a';
 const RING = 0.5; // meters, round the active climber
 const VIEW = 9; // meters of wall that always show, from bottom to top
@@ -19,10 +18,15 @@ const ROPE_UNSAFE = '#ff4d4d';
 /** Draws the part of the wall the climbers are on. The canvas is kept at the size it's shown at. */
 export class Renderer {
   readonly canvas = document.createElement('canvas');
+  looks: readonly [Look, Look];
   private readonly context = this.canvas.getContext('2d') as CanvasRenderingContext2D;
   private readonly motion = new Motion();
   private wide = 0; // pixels the wall takes up
   private middle: number | undefined; // how far up the wall the view is
+
+  constructor (looks: readonly [Look, Look]) {
+    this.looks = looks;
+  }
 
   resize (): void {
     const { clientWidth, clientHeight } = this.canvas;
@@ -85,7 +89,7 @@ export class Renderer {
       this.ring(bodies[1 - active], RING, PICKED, 0.09);
     }
     this.line(rope.beads, game.safe ? ROPE_SAFE : ROPE_UNSAFE);
-    bodies.forEach((body, i) => { drawFigure(context, body, JACKETS[i]); });
+    bodies.forEach((body, i) => { drawFigure(context, body, this.looks[i]); });
     for (const stone of game.stones) {
       this.stone(stone, Math.min(middle + tall / 2, wall.height) - 0.3, game.time);
     }
