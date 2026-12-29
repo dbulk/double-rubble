@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import { look, press, settle, wait } from './browser.ts';
 import type { Game } from '../src/game.ts';
 import { LOOKS } from '../src/looks.ts';
+import { WALLS } from '../src/walls.ts';
 import { pickLook, readPair } from '../src/picker.ts';
 
 await import('../src/main.ts'); // once there's a browser for it
@@ -111,6 +112,50 @@ test('a climb that was left can be resumed, by the same two, until it is won', a
   assert.equal(look(again).title, 'You made it to the top');
   assert.ok(look(again).text.includes('Your best yet!'));
   assert.equal(localStorage.getItem('double-rubble:climb'), 'null');
+});
+
+/** Puts both on the last ledge */
+function win ({ game }: DoubleRubble): void {
+  const top = game.wall.holds[game.wall.holds.length - 1];
+  game.climbers.forEach((climber) => { Object.assign(climber, { x: top.x, y: top.y, hold: top, air: null }); });
+  wait(1);
+}
+
+test('the next wall comes after one is climbed, and it is kept for next time', async () => {
+  const element = await play();
+  win(element);
+  look(element).click('Next Wall');
+  wait(5);
+  assert.equal(element.state, 'playing');
+  assert.equal(element.game.wall, WALLS[1]);
+  assert.equal(element.game.climber.hold, WALLS[1].holds[0]);
+  win(element);
+  look(element).click('Menu');
+  await settle();
+  look(element).click('Play');
+  wait(5);
+  assert.equal(element.game.wall, WALLS[2]);
+});
+
+test('any wall can be picked, round from the first to the last, which has no next', async () => {
+  const element = await play();
+  press('Escape');
+  wait(1);
+  look(element).click('Menu');
+  await settle();
+  look(element).click('New Game');
+  const picker = element.shadowRoot?.querySelector('.walls') as HTMLElement;
+  assert.ok(picker.textContent?.includes('1. First wall'));
+  (picker.querySelector('[aria-label="Wall before"]') as HTMLElement).click();
+  assert.ok(picker.textContent?.includes('20. The Whole Mountain'));
+  look(element).click('Play');
+  wait(5);
+  assert.equal(element.game.wall, WALLS[19]);
+  win(element);
+  assert.ok(look(element).text.includes('Play Again'));
+  look(element).click('Menu');
+  await settle();
+  assert.ok(picker.textContent?.includes('Climbed in 0:0'));
 });
 
 test('Camp takes two presses', async () => {

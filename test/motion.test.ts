@@ -5,7 +5,8 @@ import { ARM, bend } from '../src/figure.ts';
 import { Motion } from '../src/motion.ts';
 import { Rope } from '../src/rope.ts';
 import { distance } from '../src/swing.ts';
-import { FIRST_WALL, type Point } from '../src/wall.ts';
+import type { Point } from '../src/wall.ts';
+import { FIRST_WALL } from '../src/walls.ts';
 import { STEP, climbWall } from './player.ts';
 
 const FRAME = 1 / 60;

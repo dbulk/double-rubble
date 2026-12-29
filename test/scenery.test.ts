@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import './browser.ts';
-import { FIRST_WALL, WALLS, type Wall } from '../src/wall.ts';
+import type { Wall } from '../src/wall.ts';
+import { FIRST_WALL, WALLS } from '../src/walls.ts';
 
 const { sectionSize, skyline } = await import('../src/cliff.ts'); // once there's a browser for it
 const { logo } = await import('../src/logo.ts');

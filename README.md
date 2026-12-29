@@ -13,7 +13,7 @@ Unzip the [latest release](https://github.com/dbulk/double-rubble/releases/lates
 <double-rubble style="height: 700px"></double-rubble>
 ```
 
-It fills the box it's given, so give it a height. The `index.html` in the folder plays it on a page of its own. `icon.svg` and `apple-touch-icon.png` are the game's icons, for your pages to use. The sound setting, the climbers picked, a climb to resume and the best time are kept in `localStorage`, under keys starting with `double-rubble:`.
+It fills the box it's given, so give it a height. The `index.html` in the folder plays it on a page of its own. `icon.svg` and `apple-touch-icon.png` are the game's icons, for your pages to use. The sound setting, the climbers picked, the wall picked, a climb to resume and the best time on each wall are kept in `localStorage`, under keys starting with `double-rubble:`.
 
 ### Your name or logo
 

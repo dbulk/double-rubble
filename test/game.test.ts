@@ -4,7 +4,8 @@ import { Game, LIVES, LONGEST, READY, REACH, ROPE, SHORTEST, type GameEvent } fr
 import { pick, pressed } from '../src/input.ts';
 import { SOUTHERN_DAY } from '../src/scenery.ts';
 import { distance } from '../src/swing.ts';
-import { FIRST_WALL, WALLS, type Hold, type Kind, type Point, type Wall } from '../src/wall.ts';
+import type { Hold, Kind, Point, Wall } from '../src/wall.ts';
+import { FIRST_WALL, WALLS } from '../src/walls.ts';
 import { STEP, climbWall, route } from './player.ts';
 
 const hold = (x: number, y: number, kind: Kind = 'solid'): Hold => ({ x, y, kind });
@@ -491,6 +492,19 @@ test('what comes loose lands on whoever is below', () => {
   game.climb(side);
   assert.ok(run(game, 1).includes('hit'));
   assert.ok(game.partner.grip < 1);
+});
+
+test('random rockfall takes bad holds, but not on a wall that spares them', () => {
+  for (const spares of [false, true]) {
+    const [on, under] = [hold(5, 12), hold(5, 11, 'crumbling')];
+    const game = new Game({ ...wall(bottom, on, hold(5, 10), under), spares }, () => 0.5);
+    put(game, hold(6, 12), hold(6, 10)); // out of its way
+    game.stones.push({ x: 5, y: 13, vx: 0, vy: 0, wait: 0, spent: false, ...spares && { spares } });
+    run(game, 1);
+    assert.equal(game.gone.has(under), !spares);
+    run(game, 9);
+    assert.ok(game.stones.every((stone) => (stone.spares === true) === spares));
+  }
 });
 
 test('a press on a ledge above joins whoever is on it, anywhere along it', () => {
