@@ -135,6 +135,24 @@ test('missing costs a life, and they come back to hang below their partner', () 
   assert.equal(game.partner.hold, high);
 });
 
+test('dying or calling off a swing leaves them hanging below a ledge, which they still have to climb onto', () => {
+  for (const dies of [true, false]) {
+    const [below, top] = [hold(5, 18.5), hold(5, 20, 'ledge')];
+    const game = start(bottom, below, top);
+    put(game, below, top);
+    game.lower(1);
+    run(game, 1);
+    game.setRope();
+    run(game, 1);
+    assert.equal(dies ? game.letGo() : game.pullUp(), true);
+    assert.equal(run(game, 3).includes('died'), dies);
+    assert.equal(game.won, false);
+    assert.equal(game.climber.air, 'hanging');
+    assert.equal(game.climb(top), true);
+    assert.ok(run(game, 1).includes('won'));
+  }
+});
+
 test('the last life lost takes both back to the camp', () => {
   const game = swinging(0.8);
   game.lives = 1;
@@ -169,25 +187,49 @@ test('someone flying grabs nothing that the rope is too short for', () => {
   }
 });
 
-test('whoever holds on gets tired, and pulls the other up without losing a life', () => {
+test('a swing can be called off without losing a life', () => {
   const game = swinging(0.8);
-  game.partner.grip = 0.3; // so it's over before the first rockfall
-  const events = run(game, 5);
-  assert.ok(events.includes('tired') && events.includes('pulled'));
+  assert.equal(game.pullUp(), true);
+  assert.ok(run(game, 2).includes('pulled'));
   assert.equal(game.climber.hold, null);
   assert.ok(Math.abs(distance(game.climber, high) - SHORTEST) < 0.001);
   assert.equal(game.lives, LIVES);
 });
 
+test('whoever holds on drops the other when their grip runs out, and it is too late to pull them up just before', () => {
+  const game = swinging(0.8);
+  game.partner.grip = game.haulCost - 0.01;
+  assert.equal(game.pullUp(), false);
+  const events = run(game, 5);
+  assert.ok(events.includes('dropped') && events.includes('died'));
+  assert.ok(!events.includes('fell'));
+  assert.equal(game.partner.hold, high);
+  assert.equal(game.lives, LIVES - 1);
+});
+
+test('it takes more to pull someone up a longer rope', () => {
+  assert.ok(swinging(0.4).haulCost < swinging(0.8).haulCost);
+});
+
+test('nobody is pulled up while the rope is still going out', () => {
+  const game = start(bottom, low, high);
+  put(game, low, high);
+  assert.equal(game.pullUp(), false);
+  game.lower(1);
+  run(game, 0.5);
+  assert.equal(game.climber.air, 'lowering');
+  assert.equal(game.pullUp(), false);
+});
+
 test('after being pulled up they can swing again at once, or climb', () => {
   const swings = swinging(0.8);
-  swings.partner.grip = 0.3; // so it's over before the first rockfall
-  run(swings, 5);
+  swings.pullUp();
+  run(swings, 2);
   swings.lower(1);
   assert.ok(run(swings, 0.25).includes('lowered'));
   const climbs = swinging(0.8);
-  climbs.partner.grip = 0.3; // so it's over before the first rockfall
-  run(climbs, 5);
+  climbs.pullUp();
+  run(climbs, 2);
   assert.equal(climbs.climb(low), true);
   run(climbs, 0.5);
   assert.equal(climbs.climber.hold, low);
@@ -203,7 +245,10 @@ test('two never share a hold that is not a ledge, and holding always starts a sw
     game.lower(1);
     assert.ok(run(game, 0.25).includes('lowered'), kind);
     game.setRope();
-    run(game, 4);
+    run(game, 1);
+    assert.equal(game.pullUp(), true);
+    run(game, 2);
+    assert.equal(game.climber.air, 'hanging');
     assert.notEqual(game.climber.hold, anchor);
   }
   const camp = hold(5, 20, 'ledge');
@@ -212,8 +257,10 @@ test('two never share a hold that is not a ledge, and holding always starts a sw
   game.lower(1);
   run(game, 0.5);
   game.setRope();
-  run(game, 18);
-  assert.equal(game.climber.hold, camp);
+  run(game, 1);
+  game.pullUp();
+  run(game, 2);
+  assert.equal(game.climber.air, 'hanging');
 });
 
 test('a quick press comes to nothing', () => {

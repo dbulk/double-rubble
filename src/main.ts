@@ -1,6 +1,6 @@
 import { Shell, type Content } from '@dbulk/game-shell/shell';
 import { Game } from './game.ts';
-import { keyDirection, pick, pressed } from './input.ts';
+import { keyDirection, pick, pressed, ropeButton, type Target } from './input.ts';
 import { Loop } from './loop.ts';
 import { seeded } from './random.ts';
 import { Renderer } from './renderer.ts';
@@ -10,13 +10,13 @@ import { FIRST_WALL, type Hold } from './wall.ts';
 
 const HELP = `Get both climbers to the top ledge. Click a lit hold to climb to it, and the other climber to change to them.
 
-The gaps are too wide to climb. Hold the mouse on empty wall, or a finger, and the lower climber is let down from the higher one. Release to set the length of the rope, and they run to and fro. Click to let go, and they fly on the way they were going. Touch a hold to grab it, or fall and lose a life. Faded holds are too far away for the rope.
+The gaps are too wide to climb. Hold the Rope button, and the lower climber is let down from the higher one. Release to set the length of the rope, and they run to and fro. Click the wall to let go, and they fly on the way they were going. Touch a hold to grab it, or fall and lose a life. Faded holds are too far away for the rope.
 
-The one holding on gets tired, as their ring shows. When they've had enough, they pull the other back up to hang just below, ready to swing again.
+The one holding on gets tired, as their ring shows. Pull up calls off the swing, and the other hangs just below, ready to go again. It takes some strength: once the ring is down to the white mark and turns red, it's too late. When the ring runs out, they drop the other.
 
 Round holds are solid. Wedges go soon after you grab them, and the ones in pieces when you leave. If the rope is red, a slip takes both back to the last ledge they shared.
 
-Keys: arrows pick a hold, Space climbs to it. With none picked, hold Space to lower, and press it again to let go. X changes climber, C goes back to camp`;
+Keys: arrows pick a hold, Space climbs to it. Hold R to lower, then press Space to let go or R to pull up. X changes climber, C goes back to camp`;
 
 const newClimb = (): Game => new Game(FIRST_WALL, seeded(Math.floor(Math.random() * 2 ** 32)));
 
@@ -25,6 +25,8 @@ class GameElement extends Shell {
   private game = newClimb();
   private readonly renderer = new Renderer();
   private picked: Hold | undefined;
+  private mouse: { x: number, y: number } | undefined; // on the page, while it's over the wall and in use
+  private readonly rope = this.button('Rope', () => { }, 'rope'); // it's held, so a click is not enough
   private readonly loop = new Loop(
     (dt) => { this.step(dt); },
     (elapsed) => { this.draw(elapsed); }
@@ -36,13 +38,30 @@ class GameElement extends Shell {
     canvas.role = 'img';
     canvas.addEventListener('pointerdown', (event) => {
       this.sound.unlock();
-      canvas.setPointerCapture(event.pointerId);
       this.press(event);
     });
-    canvas.addEventListener('pointerup', () => { this.game.setRope(); });
-    canvas.addEventListener('pointercancel', () => { this.game.setRope(); });
+    canvas.addEventListener('pointermove', (event) => {
+      if (event.pointerType !== 'touch') { // a finger covers what it's on
+        this.mouse = { x: event.clientX, y: event.clientY };
+        this.picked = undefined;
+      }
+    });
+    canvas.addEventListener('pointerleave', () => { this.mouse = undefined; });
+    this.rope.tabIndex = -1; // it has a key, and Space would press it instead of playing
+    this.rope.addEventListener('mousedown', (event) => { event.preventDefault(); }); // which would focus it
+    this.rope.addEventListener('contextmenu', (event) => { event.preventDefault(); }); // from a long press
+    this.rope.addEventListener('pointerdown', (event) => {
+      if (event.button === 0) {
+        this.sound.unlock();
+        this.rope.setPointerCapture(event.pointerId);
+        this.useRope();
+      }
+    });
+    for (const type of ['pointerup', 'pointercancel']) {
+      this.rope.addEventListener(type, () => { this.game.setRope(); });
+    }
     this.page.querySelector('header')?.append(this.button('Camp', () => { this.giveUp(); }));
-    this.page.append(canvas);
+    this.page.append(canvas, this.rope);
     this.draw();
   }
 
@@ -84,16 +103,19 @@ class GameElement extends Shell {
     if (direction !== undefined) {
       event.preventDefault(); // no scrolling
       this.picked = pick(this.game, this.picked, direction);
+      this.mouse = undefined;
     } else if (event.code === 'Space') {
       event.preventDefault();
       if (event.repeat) {
         return;
       }
-      if (this.picked === undefined) {
-        this.act();
-      } else {
+      if (!this.game.letGo() && this.picked !== undefined) {
         this.game.climb(this.picked);
-        this.picked = undefined;
+      }
+      this.picked = undefined;
+    } else if (event.code === 'KeyR') {
+      if (!event.repeat) {
+        this.useRope();
       }
     } else if (event.code === 'KeyX') {
       this.game.swap();
@@ -112,7 +134,7 @@ class GameElement extends Shell {
     });
     resizing.observe(this.renderer.canvas);
     window.addEventListener('keyup', ({ code }) => {
-      if (code === 'Space') {
+      if (code === 'KeyR') {
         this.game.setRope();
       }
     }, { signal });
@@ -123,25 +145,31 @@ class GameElement extends Shell {
   private press (event: PointerEvent): void {
     const { game } = this;
     const point = this.renderer.toWall(game, event.clientX, event.clientY);
-    const target = pressed(game, point);
     this.picked = undefined;
-    if (target === null) {
-      this.act(point.x);
-    } else if (target === 'swap') {
+    if (game.letGo()) {
+      return;
+    }
+    const target = pressed(game, point);
+    if (target === 'swap') {
       game.swap();
-    } else {
+    } else if (target !== null) {
       game.climb(target);
     }
   }
 
-  /** The one button: lets go if someone's swinging, and otherwise lowers someone, to run off towards x */
-  private act (x?: number): void {
-    const { game } = this;
-    if (!game.letGo()) {
-      const anchor = Math.max(...game.climbers.map(({ y }) => y));
-      const from = game.climbers.find(({ y }) => y === anchor)?.x ?? 0;
-      game.lower(x === undefined ? 0 : x - from);
+  /** Pulls up whoever is out on the rope, and otherwise lowers someone for as long as it's held */
+  private useRope (): void {
+    if (this.game.out) {
+      this.game.pullUp();
+    } else {
+      this.game.lower();
     }
+  }
+
+  /** What a click or Space would go for now */
+  private target (): Target | undefined {
+    const { game, mouse, picked } = this;
+    return picked ?? (mouse === undefined ? undefined : pressed(game, this.renderer.toWall(game, mouse.x, mouse.y)) ?? undefined);
   }
 
   /** For when there's no way on, as what they needed has broken off */
@@ -170,7 +198,14 @@ class GameElement extends Shell {
 
   private draw (elapsed = 0): void {
     const { game, renderer } = this;
-    renderer.draw(game, elapsed, this.picked);
+    const target = this.state === 'playing' ? this.target() : undefined;
+    renderer.draw(game, elapsed, target);
+    renderer.canvas.style.cursor = target === undefined ? '' : 'pointer';
+    const { label: ropeLabel, works } = ropeButton(game);
+    if (this.rope.textContent !== ropeLabel) {
+      this.rope.textContent = ropeLabel;
+    }
+    this.rope.setAttribute('aria-disabled', String(!works));
     const [first, second] = game.climbers.map(({ y }) => Math.round(y));
     const label = `Two climbers on a rope, ${first} and ${second} meters up a wall. The ${game.active === 0 ? 'first' : 'second'} is ${game.climber.air ?? 'climbing'}.`;
     if (renderer.canvas.ariaLabel !== label) {

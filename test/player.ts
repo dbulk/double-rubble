@@ -63,7 +63,7 @@ export function throwsFrom (wall: Wall, anchor: Hold): Map<Hold, Window> {
   return best;
 }
 
-/** What to do next: climb to a hold, throw the lower climber to one, or let them hang until they're pulled up */
+/** What to do next: climb to a hold, throw the lower climber to one, or lower them and pull them up, to hang below */
 export type Move = { who: 0 | 1, to: Hold, by: 'climb' | 'throw' | 'haul' };
 
 /** The fewest moves to get both climbers to a hold they can share. One of them may hang below the other, who then has the hold they both have here. */
@@ -75,7 +75,7 @@ export function route (wall: Wall, from: readonly [Hold, Hold], to: Hold, { gone
   const seen = new Set([key(from, hanging)]);
   for (let i = 0; i < waiting.length; i++) {
     const { pair, hangs } = waiting[i];
-    if (pair[0] === to && pair[1] === to) {
+    if (pair[0] === to && pair[1] === to && hangs === null) {
       const moves: Move[] = [];
       for (let step = waiting[i]; step.move !== null; step = waiting[step.last]) {
         moves.unshift(step.move);
@@ -90,14 +90,14 @@ export function route (wall: Wall, from: readonly [Hold, Hold], to: Hold, { gone
       const at = hangs === who ? { x: mine.x, y: mine.y - SHORTEST } : mine;
       const add = (hold: Hold, by: Move['by']): void => {
         const next: Pair = who === 0 ? [hold, theirs] : [theirs, hold];
-        const below = by === 'haul' && theirs.kind !== 'ledge' ? who : null;
+        const below = by === 'haul' ? who : null;
         if (!seen.has(key(next, below))) {
           seen.add(key(next, below));
           waiting.push({ pair: next, hangs: below, last: i, move: { who, to: hold, by } });
         }
       };
       for (const hold of holds) {
-        if (hold !== mine && (hold !== theirs || hold.kind === 'ledge') && !gone.has(hold) &&
+        if ((hold !== mine || hangs === who) && (hold !== theirs || hold.kind === 'ledge') && !gone.has(hold) &&
           distance(hold, at) <= REACH && distance(hold, theirs) <= Math.max(ROPE, distance(at, theirs))) {
           add(hold, 'climb');
         }
@@ -152,6 +152,8 @@ export function climbWall (wall: Wall, seed: number, { late = 0.06, off = 0.2, p
       wait = pause;
       if (game.climber.air === 'lowering' && game.rope >= rope) {
         game.setRope();
+      } else if (game.climber.air === 'swinging' && letGo === Infinity) {
+        game.pullUp();
       } else if (game.climber.air === 'swinging' && game.time >= letGo) {
         game.letGo();
       }
