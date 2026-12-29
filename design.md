@@ -56,7 +56,7 @@ Finish the gray prototype of one wall, with circles for climbers, the three kind
 - The Southern Alps, where the rock is known for being loose, with Everest as the last level.
 - If Aoraki is a level, it ends just below the top, as Ngāi Tahu ask climbers not to stand on the summit.
 - Inspired by Hillary and Tenzing, which the Credits can say. The climbers are fictional, and neither name is used in the game's name or play.
-- Two small climbers with a few poses, in bright jackets with a bright rope. The mountain is drawn in code as flat layered ridges, with the light going from dawn to dusk.
+- Two small climbers, picked from six with different builds, skin, hair and gear, in bright jackets with a bright rope. They only look different, and all climb the same. One looks like Hillary. Each is made of gear and a build first, with skin and hair mixed in, so nobody is one trait standing for a group. They're labeled by what they wear. The mountain is drawn in code as flat layered ridges, with the light going from dawn to dusk.
 
 ## Open
 

@@ -2,6 +2,7 @@ import { Shell, type Content } from '@dbulk/game-shell/shell';
 import { Game } from './game.ts';
 import { keyDirection, pick, pressed, ropeButton, type Target } from './input.ts';
 import { Loop } from './loop.ts';
+import { climberPicker, readPair } from './picker.ts';
 import { seeded } from './random.ts';
 import { Renderer } from './renderer.ts';
 import { Sound } from './sound.ts';
@@ -23,7 +24,12 @@ const newClimb = (): Game => new Game(FIRST_WALL, seeded(Math.floor(Math.random(
 class GameElement extends Shell {
   protected readonly sound = new Sound(this.volume);
   private game = newClimb();
-  private readonly renderer = new Renderer();
+  private chosen = readPair(this.store.load('climbers')); // for the next game
+  protected readonly choices = climberPicker(this.chosen, (pair) => {
+    this.chosen = pair;
+    this.store.save('climbers', pair.map(({ id }) => id));
+  });
+  private readonly renderer = new Renderer(this.chosen);
   private picked: Hold | undefined;
   private mouse: { x: number, y: number } | undefined; // on the page, while it's over the wall and in use
   private readonly rope = this.button('Rope', () => { }, 'rope'); // it's held, so a click is not enough
@@ -68,6 +74,7 @@ class GameElement extends Shell {
   protected newGame (): void {
     this.game = newClimb();
     this.picked = undefined;
+    this.renderer.looks = this.chosen;
     this.renderer.jump();
     this.draw();
   }
@@ -87,7 +94,7 @@ class GameElement extends Shell {
   }
 
   protected creditsContent (): Content {
-    return ['Made by Dave Bulkin\nCode under the MIT license'];
+    return ['Made by Dave Bulkin\nCode under the MIT license\n\nInspired by Edmund Hillary and Tenzing Norgay, the first to reach the top of Everest, in 1953'];
   }
 
   protected pauseContent (): Content {

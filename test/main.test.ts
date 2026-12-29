@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { look, press, wait } from './browser.ts';
 import type { Game } from '../src/game.ts';
+import { LOOKS } from '../src/looks.ts';
+import { pickLook, readPair } from '../src/picker.ts';
 
 await import('../src/main.ts'); // once there's a browser for it
 
@@ -70,4 +72,18 @@ test('only the rope button lowers someone, and then it pulls them up', () => {
   pointer('pointerup', rope);
   wait(2);
   assert.equal(game.climber.air, 'hanging');
+});
+
+test('there are always two different climbers, and the last two picked are kept', () => {
+  const [a, b, c] = LOOKS;
+  assert.deepEqual(pickLook([a, b], c), [b, c]);
+  assert.deepEqual(pickLook([a, b], a), [a, b]);
+  for (const kept of [null, 'shades', ['shades'], ['shades', 'shades'], ['shades', 'gone']]) {
+    assert.deepEqual(readPair(kept), [a, b]);
+  }
+  const element = document.createElement('double-rubble');
+  document.body.replaceChildren(element);
+  (element.shadowRoot?.querySelector('[aria-label="Headband and sunglasses"]') as HTMLElement).click();
+  const again = document.createElement('double-rubble') as HTMLElement & { chosen: typeof LOOKS };
+  assert.deepEqual(again.chosen.map(({ id }) => id), ['sunhat', 'shades']);
 });
