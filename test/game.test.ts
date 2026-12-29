@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { Game, LIVES, LONGEST, ROPE, SHORTEST, distance, type GameEvent } from '../src/game.ts';
+import { Game, LIVES, LONGEST, REACH, ROPE, SHORTEST, distance, type GameEvent } from '../src/game.ts';
 import { pick, pressed } from '../src/input.ts';
 import { FIRST_WALL, type Hold, type Kind, type Wall } from '../src/wall.ts';
 import { STEP, climbWall, route } from './player.ts';
@@ -311,6 +311,26 @@ test('there is a way up from the ground and the camp with every bad hold gone', 
   const gone = new Set(FIRST_WALL.holds.filter(({ kind }) => kind === 'loose' || kind === 'crumbling'));
   assert.notEqual(route(FIRST_WALL, [first, first], camp, { gone }), null);
   assert.notEqual(route(FIRST_WALL, [camp, camp], top, { gone }), null);
+});
+
+test('the holds out to the sides are too far from anything to climb to, and a swing from them stays on the wall', () => {
+  const aside = FIRST_WALL.holds.filter(({ x }) => x < 2.5 || x > 9.5);
+  assert.ok(aside.length > 10);
+  for (const far of aside) {
+    for (const each of FIRST_WALL.holds) {
+      assert.ok(each === far || distance(each, far) > REACH || each === FIRST_WALL.holds[0], `${far.x}, ${far.y}`);
+    }
+    const game = new Game(FIRST_WALL, () => 0.99);
+    const below = { ...far, y: far.y - 1 };
+    put(game, below, far);
+    game.lower(far.x < 6 ? -1 : 1);
+    run(game, 1.6);
+    game.setRope();
+    for (let steps = 0; steps < 1400; steps++) {
+      game.step(STEP);
+      assert.ok(game.climber.x > -1.1 && game.climber.x < FIRST_WALL.width + 1.1);
+    }
+  }
 });
 
 test('after a double slip, control goes to the one still off the wall', () => {

@@ -14,7 +14,7 @@ You control two climbers on one rope. One holds on while the other climbs, then 
 
 ## Where it is now
 
-A gray wall 22 meters high with a camp halfway and simple jointed climbers. Its holds are in groups too far apart to climb between.
+A wall 22 meters high with a camp halfway and simple jointed climbers. `src/mountain.ts` draws the mountains, `src/cliff.ts` the face, once for each size it's shown at, and `src/rocks.ts` the holds. The face is calm and dark around the holds, and only they have a dark line round them. Each kind of hold has its own shape as well as color. Holds far out to the sides, too far to climb to, keep it from looking like a track. Its holds are in groups too far apart to climb between.
 
 - Hold the Rope button to lower the climber who's below, and release to set the rope. They run to and fro, and the swing gets wider. Click the wall to let go, and they fly on as they were going, to a hold or to their death.
 - So there are two choices, how far down and when, while the one holding on gets tired. Pull up, on the same button, calls it off: the other hangs just below, ready to swing again. It takes grip, more on a longer rope, so there's a point where it's too late. When the grip runs out, they drop the other. Two never share a hold, except a ledge.

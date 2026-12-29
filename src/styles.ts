@@ -25,7 +25,8 @@ export default `
 
 /* In a wide box the name and buttons go beside the wall, which gets the whole height */
 @container (min-aspect-ratio: 16/10) {
-  header { position: absolute; flex-direction: column; align-items: flex-start; }
+  header { position: absolute; flex-direction: column; align-items: flex-start; padding: calc(8 * var(--px)); }
+  header h1 { color: #fff; text-shadow: 0 1px 4px rgb(0 0 0 / .7); }
   .rope { position: absolute; right: calc(10 * var(--px)); bottom: calc(10 * var(--px)); min-width: calc(110 * var(--px)); min-height: calc(80 * var(--px)); }
 }
 `;

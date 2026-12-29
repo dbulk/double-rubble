@@ -1,5 +1,5 @@
 // A simulated player, to see whether a wall can be climbed and how it goes
-import { Game, REACH, ROPE, SHORTEST, distance, longest, onRope, passes, spans, startSwing, stepFlight, stepSwing, touches, type GameEvent } from '../src/game.ts';
+import { Game, REACH, ROPE, SHORTEST, distance, longest, onRope, passes, spans, startSwing, stepFlight, stepSwing, stopAtEdge, touches, type GameEvent } from '../src/game.ts';
 import { seeded, type Random } from '../src/random.ts';
 import type { Hold, Wall } from '../src/wall.ts';
 
@@ -39,6 +39,7 @@ export function windows (wall: Wall, anchor: Hold, rope: number): Window[] {
     }
     for (let i = 0; i < 4; i++) {
       stepSwing(swing, rope, SAMPLE / 4);
+      stopAtEdge(swing, anchor, rope, wall.width);
     }
   }
   return found;

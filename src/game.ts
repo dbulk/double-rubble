@@ -22,6 +22,8 @@ const HANG_SPEED = 5; // to the end of the rope
 const HANG_TURN = 3; // and round to below their partner, in radians
 const HAUL_SPEED = 4;
 const GRAVITY = 9.8;
+const EDGE = SIDE - 0.3; // how far past the sides of the wall anyone gets
+const BOUNCE = 0.5; // the speed left when they do
 const SLACK = 0.3;
 const DEEP = 7; // how far below their partner someone is gone
 
@@ -98,6 +100,15 @@ export function stepSwing (swing: Swing, length: number, dt: number): void {
   swing.angle += swing.speed * dt;
 }
 
+/** Someone swinging from far out to a side comes off the edge of the wall, the same as in flight */
+export function stopAtEdge (swing: Swing, anchor: Point, length: number, width: number): void {
+  const x = anchor.x + length * Math.sin(swing.angle);
+  const out = x < -EDGE ? -1 : x > width + EDGE ? 1 : 0;
+  if (out !== 0 && swing.speed * Math.cos(swing.angle) * out > 0) {
+    swing.speed *= -BOUNCE;
+  }
+}
+
 /** Where a swing has got to, and how fast that is */
 export function onRope (anchor: Point, length: number, { angle, speed }: Swing): { x: number, y: number, vx: number, vy: number } {
   const [sin, cos] = [Math.sin(angle), Math.cos(angle)];
@@ -108,10 +119,9 @@ export function stepFlight (body: { x: number, y: number, vx: number, vy: number
   body.vy -= GRAVITY * dt;
   body.x += body.vx * dt;
   body.y += body.vy * dt;
-  const edge = SIDE - 0.3;
-  if (body.x < -edge || body.x > width + edge) {
-    body.x = Math.min(width + edge, Math.max(-edge, body.x));
-    body.vx *= -0.5;
+  if (body.x < -EDGE || body.x > width + EDGE) {
+    body.x = Math.min(width + EDGE, Math.max(-EDGE, body.x));
+    body.vx *= -BOUNCE;
   }
 }
 
@@ -484,6 +494,7 @@ export class Game {
       }
     } else {
       stepSwing(this.swing, this.rope, dt);
+      stopAtEdge(this.swing, partner, this.rope, this.wall.width);
       Object.assign(climber, onRope(partner, this.rope, this.swing));
     }
   }
