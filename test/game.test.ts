@@ -1,13 +1,15 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { Game, LIVES, LONGEST, REACH, ROPE, SHORTEST, distance, type GameEvent } from '../src/game.ts';
+import { Game, LIVES, LONGEST, READY, REACH, ROPE, SHORTEST, type GameEvent } from '../src/game.ts';
 import { pick, pressed } from '../src/input.ts';
-import { FIRST_WALL, type Hold, type Kind, type Wall } from '../src/wall.ts';
+import { SOUTHERN_DAY } from '../src/scenery.ts';
+import { distance } from '../src/swing.ts';
+import { FIRST_WALL, WALLS, type Hold, type Kind, type Point, type Wall } from '../src/wall.ts';
 import { STEP, climbWall, route } from './player.ts';
 
 const hold = (x: number, y: number, kind: Kind = 'solid'): Hold => ({ x, y, kind });
 const bottom: Hold = { x: 5, y: 0, kind: 'ledge', half: 0.9 };
-const wall = (...holds: Hold[]): Wall => ({ width: 10, height: 30, holds });
+const wall = (...holds: Hold[]): Wall => ({ id: 'test', name: 'Test', width: 10, height: 30, holds, spikes: [], scenery: SOUTHERN_DAY });
 /** The random numbers of these don't matter, as they are over before the first rockfall */
 const start = (...holds: Hold[]): Game => new Game(wall(...holds), () => 0.5);
 
@@ -111,9 +113,9 @@ test('the rope stops short of the ground', () => {
 
 test('a swing gets wider until they let go, and then they fly on as they were going', () => {
   const game = swinging(0.8);
-  const first = Math.max(...Array.from({ length: 300 }, () => { game.step(STEP); return Math.abs(game.climber.x - high.x); }));
-  const later = Math.max(...Array.from({ length: 1200 }, () => { game.step(STEP); return Math.abs(game.climber.x - high.x); }));
-  assert.ok(later > 1.3 * first);
+  const first = Math.max(...Array.from({ length: 200 }, () => { game.step(STEP); return Math.abs(game.climber.x - high.x); }));
+  const later = Math.max(...Array.from({ length: 800 }, () => { game.step(STEP); return Math.abs(game.climber.x - high.x); }));
+  assert.ok(later > 1.1 * first, `${first} m, then ${later} m`);
   for (let steps = 0; (game.climber.vy < 3 || game.climber.vx < 0) && steps < 3000; steps++) {
     game.step(STEP);
   }
@@ -179,7 +181,7 @@ test('someone flying grabs the hold they touch', () => {
 test('someone flying grabs nothing that the rope is too short for', () => {
   for (const [apart, grabs] of [[ROPE - 0.1, true], [ROPE + 0.1, false]] as const) {
     const target = hold(high.x + apart, high.y);
-    const game = new Game({ width: 20, height: 30, holds: [bottom, low, high, target] }, () => 0.5);
+    const game = new Game({ ...wall(bottom, low, high, target), width: 20 }, () => 0.5);
     put(game, low, high);
     Object.assign(game.climber, { x: target.x, y: target.y + 0.3, hold: null, air: 'flying' });
     run(game, 0.1);
@@ -241,7 +243,7 @@ test('two never share a hold that is not a ledge, and holding always starts a sw
     const anchor = hold(5, 20, kind);
     const game = start(bottom, low, anchor);
     put(game, low, anchor);
-    game.partner.grip = 0.01;
+    game.partner.grip = READY;
     game.lower(1);
     assert.ok(run(game, 0.25).includes('lowered'), kind);
     game.setRope();
@@ -263,12 +265,136 @@ test('two never share a hold that is not a ledge, and holding always starts a sw
   assert.equal(game.climber.air, 'hanging');
 });
 
-test('a quick press comes to nothing', () => {
+test('someone tired has to rest before they lower anyone, and being pulled up is no rest for them', () => {
+  const game = swinging(0.8);
+  run(game, 3);
+  const { grip } = game.partner;
+  game.pullUp();
+  run(game, 1);
+  assert.equal(game.climber.air, 'hanging');
+  assert.ok(game.partner.grip < grip);
+  game.partner.grip = READY - 0.2;
+  game.lower(1);
+  assert.ok(!run(game, 1).includes('lowered'));
+  assert.ok(run(game, 3).includes('lowered'));
+});
+
+test('climbing takes grip, and holding on gives it back', () => {
+  const game = start(bottom, low, high);
+  put(game, low, hold(5, 17));
+  game.climb(high);
+  run(game, 0.05);
+  const { grip } = game.climber;
+  assert.ok(grip < 0.9);
+  run(game, 1);
+  assert.ok(game.climber.grip > grip);
+});
+
+test('a tap on the rope has the one climbing pull up their partner, but never themselves', () => {
+  const tap = (game: Game): GameEvent[] => {
+    game.lower(1);
+    const events = run(game, 0.1);
+    game.releaseRope();
+    return [...events, ...run(game, 2)];
+  };
+  const game = start(bottom, low, high);
+  put(game, high, low);
+  const { climber, partner } = game;
+  assert.ok(tap(game).includes('pulled'));
+  assert.equal(partner.air, 'hanging');
+  assert.equal(game.climber, partner);
+  assert.ok(climber.grip < 1);
+  put(game, low, high);
+  Object.assign(game.climber, { air: null });
+  assert.deepEqual(tap(game), []);
+});
+
+test('a spike catches the rope, and throws them higher than any plain swing', () => {
+  const highest = (spikes: Point[]): number => {
+    let best = -Infinity;
+    for (let after = 0.5; after < 8; after += 0.1) {
+      const game = new Game({ ...wall(bottom, low, high), spikes }, () => 0.5);
+      put(game, low, high);
+      game.lower(1);
+      run(game, 2);
+      game.setRope();
+      const events = run(game, after);
+      assert.equal(events.includes('snagged') && spikes.length === 0, false);
+      if (game.letGo()) {
+        for (let steps = 0; steps < 240; steps++) {
+          game.step(STEP);
+          best = Math.max(best, game.climber.air === 'flying' ? game.climber.y : -Infinity);
+        }
+      }
+    }
+    return best;
+  };
+  assert.ok(highest([{ x: 5.9, y: 19 }]) > highest([]) + 0.3);
+});
+
+/** Someone who only just gets a hand on a hold, with their partner at a height */
+function slipping (y: number): Game {
+  const [target, anchor] = [hold(7, 18), hold(5, y)];
+  const game = start(bottom, anchor, target);
+  put(game, bottom, anchor);
+  Object.assign(game.climber, { x: 7 - 0.55, y: 18.5, vy: -1, hold: null, air: 'flying' });
+  assert.ok(run(game, 0.6).includes('slipping'));
+  return game;
+}
+
+test('one hand on a hold slips, and their partner may catch them', () => {
+  const game = slipping(20);
+  assert.equal(game.swap(), false);
+  assert.ok(run(game, 3).includes('caught'));
+  assert.equal(game.lives, LIVES);
+});
+
+test('a click in time gets a proper grip', () => {
+  const game = slipping(20);
+  assert.equal(game.steady(), true);
+  assert.equal(game.steady(), false);
+  assert.ok(!run(game, 3).includes('fell'));
+});
+
+test('going back to camp by choice brings back no lives', () => {
+  const game = swinging(0.8);
+  game.lives = 1;
+  game.backToCamp();
+  assert.equal(game.lives, 1);
+  assert.equal(game.climber.hold, bottom);
+});
+
+test('a saved game carries on just the same from any moment', () => {
+  const at = [2, 9, 16, 23, 30, 37, 44];
+  climbWall(FIRST_WALL, 3, {}, 45, (game) => {
+    if (game.time < at[0]) {
+      return;
+    }
+    at.shift();
+    const saved = JSON.stringify(game.save());
+    const [one, two] = [0, 0].map(() => Game.load(WALLS, JSON.parse(saved), () => 0.5) as Game);
+    assert.equal(JSON.stringify(one.save()), saved);
+    assert.deepEqual(run(one, 2), run(two, 2));
+    assert.equal(JSON.stringify(one.save()), JSON.stringify(two.save()));
+  });
+  assert.equal(at.length, 0);
+});
+
+test('what is not a saved game, or is from another wall, is turned down', () => {
+  const saved = new Game(FIRST_WALL, () => 0.5).save();
+  const load = (from: unknown): Game | null => Game.load(WALLS, from, () => 0.5);
+  assert.notEqual(load(saved), null);
+  for (const bad of [null, 'climb', {}, { ...saved, wall: 'gone' }, { ...saved, layout: 1 }, { ...saved, camp: 999 }, { ...saved, climbers: [] }, { ...saved, time: null }]) {
+    assert.equal(load(bad), null);
+  }
+});
+
+test('a quick press with nobody to pull up comes to nothing', () => {
   const game = start(bottom, low, high);
   put(game, low, high);
   game.lower(1);
   run(game, 0.1);
-  game.setRope();
+  game.releaseRope();
   assert.deepEqual(run(game, 1), []);
   assert.equal(game.climber.hold, low);
 });
@@ -401,6 +527,13 @@ test('keys pick holds within reach', () => {
   assert.equal(pick(game, right, [1, 0]), right);
 });
 
+test('the first wall needs its lower spike to get off the camp', () => {
+  const [, camp, top] = FIRST_WALL.holds.filter(({ kind }) => kind === 'ledge');
+  const plain = { ...FIRST_WALL, holds: FIRST_WALL.holds.map((each) => ({ ...each })), spikes: [] };
+  const [from, to] = [camp, top].map((each) => plain.holds[FIRST_WALL.holds.indexOf(each)]);
+  assert.equal(route(plain, [from, from], to), null);
+});
+
 test('the first wall needs throws, and each on the way has long enough to let go', () => {
   const [first, camp, top] = FIRST_WALL.holds.filter(({ kind }) => kind === 'ledge');
   for (const [from, to] of [[first, camp], [camp, top]]) {
@@ -409,11 +542,14 @@ test('the first wall needs throws, and each on the way has long enough to let go
   }
 });
 
-test('a simulated player gets up the first wall by good timing, and not by luck', () => {
-  for (const seed of [1, 2]) {
+test('a simulated player gets up the first wall by good timing, and loses life after life by luck', () => {
+  let unlucky = 0;
+  for (const seed of [1, 2, 3]) {
     const { game } = climbWall(FIRST_WALL, seed);
     assert.ok(game.won);
+    assert.ok(game.counts.deaths <= 1);
     assert.equal(climbWall(FIRST_WALL, seed).game.time, game.time);
-    assert.equal(climbWall(FIRST_WALL, seed, { late: Infinity }, 200).game.won, false);
+    unlucky += climbWall(FIRST_WALL, seed, { late: Infinity }, 200).game.counts.deaths;
   }
+  assert.ok(unlucky >= 12, `${unlucky} lives lost by luck`);
 });

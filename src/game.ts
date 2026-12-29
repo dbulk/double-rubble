@@ -1,5 +1,6 @@
 import type { Random } from './random.ts';
-import { SIDE, type Hold, type Point, type Wall } from './wall.ts';
+import { GRAVITY, distance, onRope, startSwing, stepFlight, stepSwing, type Swing } from './swing.ts';
+import type { Hold, Point, Wall } from './wall.ts';
 
 // Meters and seconds. These are what to change to see what's fun.
 export const REACH = 1.9; // from one hold to the next
@@ -7,6 +8,8 @@ export const ROPE = 5.5; // the most there is between two on the wall
 export const LONGEST = 4.5; // the most someone is lowered, a little less so that jumping off gets them further
 export const SHORTEST = 1;
 export const CONTACT = 0.45; // how near a hold someone flying has to come
+export const GRAZE = 0.7; // and to get one hand on it, which slips
+export const SLIP = 1.6; // how long that lasts
 export const LOOSE = 3; // how long a loose hold lasts
 export const LIVES = 3;
 const HOLD = 0.2; // how long to press before anyone leaves the wall, so a stray click does nothing
@@ -14,41 +17,39 @@ const BELOW = 1.5; // nearer to the side than this is below someone
 const USEFUL = 2.4; // the shortest rope that gets anyone across a wide gap
 const CLEAR = 0.7; // how far off the ground the longest rope stays
 const PAY = 3; // how fast the rope goes out
-const RUN = 2.5; // how hard someone swinging runs
-const PUSH_OFF = 1.5;
-const WIDEST = 1.35; // radians, as far as running gets them
 const CLIMB_SPEED = 5;
 const HANG_SPEED = 5; // to the end of the rope
 const HANG_TURN = 3; // and round to below their partner, in radians
 const HAUL_SPEED = 4;
-const GRAVITY = 9.8;
-const EDGE = SIDE - 0.3; // how far past the sides of the wall anyone gets
-const BOUNCE = 0.5; // the speed left when they do
 const SLACK = 0.3;
 const DEEP = 7; // how far below their partner someone is gone
 
-const REST = 0.25; // grip a second, of 1
+const REST = 0.15; // grip a second, of 1
 const LEDGE_REST = 1;
 const CARRY = 0.07; // with someone on the rope, which leaves time for two good moments to let go
-const HAUL_COST = 0.05; // grip it takes to pull someone up a meter. With less than that left, it's too late to.
 const LEDGE_CARRY = 0.06;
+const HANG_REST = 0.1; // with someone just hanging there
+export const HANG_MOST = 0.8; // and the most they get back like that
+const MOVE_COST = 0.12; // grip it takes to climb a meter
+const HAUL_COST = 0.05; // and to pull someone up one. With less than that left, it's too late to.
+const SPENT = 0.05; // what climbing always leaves them
 const FRESH = 0.3; // the least they have after a grab
-const READY = 0.65; // the least they have to start with, so there's always time for a swing
-const JOLT = 300; // the speed squared that takes all the grip there is
+export const READY = 0.5; // the least they need to lower someone, so there's always time for a swing
+const JOLT = 200; // the speed squared that takes all the grip there is
 /** The fastest jolt each hold takes */
 const STRENGTH = { ledge: Infinity, solid: Infinity, crumbling: 9, loose: 4 };
 const CRUMBLE = 6; // how long a crumbling hold takes the weight of two
 
 const STONE_SPEED = 9;
-const STONE_HIT = 0.3; // grip lost
+const STONE_HIT = 0.45; // grip lost
 const STONE_SLOWS = 0.4; // the speed left to someone in the air
 const STONE_SIZE = 0.45; // how near it has to come
 const WARNING = 1.2;
-const ROCKFALL = [6, 11]; // the least and most time between them
+const ROCKFALL = [5, 9]; // the least and most time between them
 const ABOVE = 6; // how far over the higher climber they start
 
 export type GameEvent = 'moved' | 'swapped' | 'lowered' | 'swung' | 'flew' | 'grabbed' | 'hauled' | 'dropped' | 'pulled' |
-  'fell' | 'caught' | 'died' | 'cracked' | 'broke' | 'rumble' | 'hit' | 'lost' | 'camp' | 'won';
+  'turned' | 'snagged' | 'slipping' | 'steadied' | 'fell' | 'caught' | 'died' | 'cracked' | 'broke' | 'rumble' | 'hit' | 'lost' | 'camp' | 'won';
 
 /**
  * What someone off the wall is doing. Only flying is without the rope.
@@ -66,6 +67,8 @@ export interface Climber {
   air: Air | null
   /** From 0 to 1 */
   grip: number
+  /** How long until they slip, with only one hand on their hold. Null with a proper grip on it. */
+  slips: number | null
 }
 
 export interface Stone {
@@ -79,51 +82,35 @@ export interface Stone {
   spent: boolean
 }
 
-/** Angles are from straight down, in radians */
-export interface Swing {
-  angle: number
-  /** Radians a second */
-  speed: number
-}
-
-export const distance = (a: Point, b: Point): number => Math.hypot(a.x - b.x, a.y - b.y);
-
 const other = (i: 0 | 1): 0 | 1 => i === 0 ? 1 : 0;
 
-export const startSwing = (length: number, direction: number): Swing => ({ angle: 0, speed: direction * PUSH_OFF / length });
-
-/** Someone running to and fro on the end of a rope. They only add speed until the swing is as wide as it gets. */
-export function stepSwing (swing: Swing, length: number, dt: number): void {
-  const cos = Math.cos(swing.angle) - swing.speed ** 2 * length / (2 * GRAVITY);
-  const run = cos > Math.cos(WIDEST) ? Math.sign(swing.speed) * RUN : 0;
-  swing.speed += (run - GRAVITY * Math.sin(swing.angle)) / length * dt;
-  swing.angle += swing.speed * dt;
+/** A game as it's kept, in JSON. Holds and spikes are their places in the wall's lists, or -1 for none. */
+export interface Saved {
+  version: 1
+  wall: string
+  /** Tells whether the wall has changed since */
+  layout: number
+  climbers: (Omit<Climber, 'hold'> & { hold: number })[]
+  active: 0 | 1
+  gone: number[]
+  strain: [number, number][]
+  stones: Stone[]
+  camp: number
+  rope: number
+  lives: number
+  time: number
+  counts: Game['counts']
+  swing: Omit<Swing, 'spike'> & { spike: number }
+  direction: number
+  passing: number[]
+  slack: number
+  left: number
+  untilRockfall: number
 }
 
-/** Someone swinging from far out to a side comes off the edge of the wall, the same as in flight */
-export function stopAtEdge (swing: Swing, anchor: Point, length: number, width: number): void {
-  const x = anchor.x + length * Math.sin(swing.angle);
-  const out = x < -EDGE ? -1 : x > width + EDGE ? 1 : 0;
-  if (out !== 0 && swing.speed * Math.cos(swing.angle) * out > 0) {
-    swing.speed *= -BOUNCE;
-  }
-}
-
-/** Where a swing has got to, and how fast that is */
-export function onRope (anchor: Point, length: number, { angle, speed }: Swing): { x: number, y: number, vx: number, vy: number } {
-  const [sin, cos] = [Math.sin(angle), Math.cos(angle)];
-  return { x: anchor.x + length * sin, y: anchor.y - length * cos, vx: length * speed * cos, vy: length * speed * sin };
-}
-
-export function stepFlight (body: { x: number, y: number, vx: number, vy: number }, width: number, dt: number): void {
-  body.vy -= GRAVITY * dt;
-  body.x += body.vx * dt;
-  body.y += body.vy * dt;
-  if (body.x < -EDGE || body.x > width + EDGE) {
-    body.x = Math.min(width + EDGE, Math.max(-EDGE, body.x));
-    body.vx *= -BOUNCE;
-  }
-}
+/** A number that changes with where anything on a wall is */
+const layoutOf = ({ holds, spikes }: Wall): number =>
+  [...JSON.stringify([holds, spikes])].reduce((sum, letter) => (Math.imul(sum, 31) + letter.charCodeAt(0)) | 0, 7);
 
 /** How far a point is from a hold, or from the nearest part of a ledge */
 export function away (point: Point, { x, y, half = 0 }: Hold): number {
@@ -136,8 +123,14 @@ export const touches = (body: Point, hold: Hold): boolean => away(body, hold) < 
 /** Whether the rope is long enough for one to be on a hold with the other where they are */
 export const spans = (partner: Point, hold: Hold): boolean => distance(partner, hold) <= ROPE;
 
-/** Whether someone letting go flies past a hold they touch, as it's below their partner and not somewhere to be thrown */
-export const passes = (anchor: Point, body: Point, hold: Hold): boolean => Math.abs(hold.x - anchor.x) < BELOW && touches(body, hold);
+/** Whether someone in the air could get one hand on a hold */
+export const grazes = (body: Point, hold: Hold): boolean => away(body, hold) < GRAZE;
+
+/** Whether they can now, as it's the nearest they come to it */
+export const slipsPast = (before: Point, body: Point, hold: Hold): boolean => grazes(body, hold) && away(body, hold) >= away(before, hold);
+
+/** Whether someone letting go flies past a hold they're at, as it's below their partner and not somewhere to be thrown */
+export const passes = (anchor: Point, body: Point, hold: Hold): boolean => Math.abs(hold.x - anchor.x) < BELOW && grazes(body, hold);
 
 /** The longest rope to lower someone on, which keeps them off the ground */
 export const longest = (wall: Wall, anchor: Point): number => Math.max(SHORTEST, Math.min(LONGEST, anchor.y - wall.holds[0].y - CLEAR));
@@ -164,7 +157,7 @@ export class Game {
   readonly counts = { throws: 0, grabs: 0, deaths: 0, lost: 0 };
 
   private readonly random: Random;
-  private swing: Swing = { angle: 0, speed: 0 };
+  private swing: Swing = startSwing(SHORTEST, 0);
   private direction = 1; // that they run off in
   private pressed: number | null = null; // for how long, until it lowers someone
   private paying = false;
@@ -178,9 +171,66 @@ export class Game {
     this.wall = wall;
     this.random = random;
     this.camp = wall.holds[0];
-    const start = (): Climber => ({ x: this.camp.x, y: this.camp.y, vx: 0, vy: 0, hold: this.camp, air: null, grip: 1 });
+    const start = (): Climber => ({ x: this.camp.x, y: this.camp.y, vx: 0, vy: 0, hold: this.camp, air: null, grip: 1, slips: null });
     this.climbers = [start(), start()];
     this.untilRockfall = this.nextRockfall();
+  }
+
+  /** What it takes to carry on later, but for a press that's still down */
+  save (): Saved {
+    const { wall, swing, active, stones, rope, lives, time, counts, direction, slack, untilRockfall } = this;
+    const at = (hold: Hold | null): number => hold === null ? -1 : wall.holds.indexOf(hold);
+    return {
+      version: 1,
+      wall: wall.id,
+      layout: layoutOf(wall),
+      climbers: this.climbers.map((climber) => ({ ...climber, hold: at(climber.hold) })),
+      gone: [...this.gone].map(at),
+      strain: [...this.strain].map(([hold, time]) => [at(hold), time]),
+      camp: at(this.camp),
+      swing: { ...swing, spike: swing.spike === null ? -1 : wall.spikes.indexOf(swing.spike) },
+      passing: [...this.passing].map(at),
+      left: at(this.left),
+      active, stones, rope, lives, time, counts, direction, slack, untilRockfall
+    };
+  }
+
+  /** The game that was saved, or null if it isn't one, such as from a wall that has changed since */
+  static load (walls: readonly Wall[], saved: unknown, random: Random): Game | null {
+    const { version, wall: id, layout, ...from } = (saved ?? {}) as Saved;
+    const wall = walls.find((each) => each.id === id);
+    if (version !== 1 || wall === undefined || layout !== layoutOf(wall)) {
+      return null;
+    }
+    const must = <T>(found: T | undefined): T => {
+      if (found === undefined) {
+        throw new Error('no such place');
+      }
+      return found;
+    };
+    const hold = (at: number): Hold | null => at === -1 ? null : must(wall.holds[at]);
+    try {
+      const game = new Game(wall, random);
+      const { active, stones, rope, lives, time, counts, direction, slack, untilRockfall } = from;
+      if (![active, rope, lives, time, direction, slack, untilRockfall].every(Number.isFinite)) {
+        return null;
+      }
+      game.climbers.forEach((climber, i) => {
+        const kept = from.climbers[i];
+        Object.assign(climber, kept, { hold: hold(kept.hold) });
+      });
+      from.gone.forEach((at) => game.gone.add(must(wall.holds[at])));
+      from.strain.forEach(([at, held]) => game.strain.set(must(wall.holds[at]), held));
+      from.passing.forEach((at) => game.passing.add(must(wall.holds[at])));
+      Object.assign(game, {
+        active, rope, lives, time, direction, slack, untilRockfall, stones: [...stones], camp: must(wall.holds[from.camp]), left: hold(from.left),
+        swing: { ...from.swing, spike: from.swing.spike === -1 ? null : must(wall.spikes[from.swing.spike]) }
+      });
+      Object.assign(game.counts, counts);
+      return game;
+    } catch {
+      return null;
+    }
   }
 
   get climber (): Climber {
@@ -205,7 +255,23 @@ export class Game {
   get ready (): boolean {
     const [low, high] = this.order();
     return !this.won && this.arrived(this.climbers[high]) && this.climbers[high].hold !== this.wall.holds[0] &&
+      this.climbers.every(({ slips }) => slips === null) &&
       (this.arrived(this.climbers[low]) || this.climbers[low].air === 'hanging' || this.climbers[low].air === 'hauled');
+  }
+
+  /** Whether the one who would hold on needs a rest first */
+  get tired (): boolean {
+    return this.climbers[this.order()[1]].grip < READY;
+  }
+
+  /** The spike the rope is round */
+  get snag (): Point | null {
+    return this.climber.air === 'swinging' ? this.swing.spike : null;
+  }
+
+  /** Whether someone has only one hand on a hold, and needs a click to get a proper grip */
+  get slipping (): boolean {
+    return this.climber.slips !== null;
   }
 
   /** Whether the one climbing can go to a hold from the one they're on */
@@ -213,7 +279,7 @@ export class Game {
     const { climber } = this;
     const theirs = this.partner.hold;
     const mine = climber.hold ?? (climber.air === 'hanging' ? climber : null);
-    return !this.won && !this.gone.has(hold) && mine !== null && theirs !== null &&
+    return !this.won && !this.slipping && !this.gone.has(hold) && mine !== null && theirs !== null &&
       hold !== mine && (hold !== theirs || hold.kind === 'ledge') &&
       distance(hold, mine) <= REACH && distance(hold, theirs) <= Math.max(ROPE, distance(mine, theirs));
   }
@@ -229,7 +295,7 @@ export class Game {
 
   /** Changes who's climbing */
   swap (): boolean {
-    if (this.won || this.climbers.some(({ hold }) => hold === null)) {
+    if (this.won || this.climbers.some(({ hold, slips }) => hold === null || slips !== null)) {
       return false;
     }
     this.active = other(this.active);
@@ -245,6 +311,47 @@ export class Game {
   lower (direction = 0): void {
     this.pressed = 0;
     this.direction = Math.sign(direction);
+  }
+
+  /** Gets the other hand on a hold, before the first one slips. Returns whether there was a need to. */
+  steady (): boolean {
+    if (!this.slipping) {
+      return false;
+    }
+    this.climber.slips = null;
+    this.events.push('steadied');
+    return true;
+  }
+
+  /** The end of a press on the rope. A long one was to lower someone, and a tap has the one climbing pull up their partner. */
+  releaseRope (): void {
+    const tapped = this.pressed !== null && this.pressed < HOLD;
+    this.setRope();
+    if (tapped) {
+      this.bringUp();
+    }
+  }
+
+  /** Whether the one climbing can pull up their partner from a hold further down, to hang below them */
+  get canBringUp (): boolean {
+    const { climber, partner } = this;
+    return this.ready && this.arrived(partner) && partner.y < climber.y - SHORTEST / 2 && climber.grip > this.haulCost;
+  }
+
+  /** There's no need for both to jump: once one is across, the other can come up on the rope */
+  bringUp (): boolean {
+    if (!this.canBringUp) {
+      return false;
+    }
+    const { climber, partner } = this;
+    const from = partner.hold;
+    climber.grip -= this.haulCost;
+    Object.assign(partner, { hold: null, air: 'hauled' });
+    this.active = other(this.active);
+    this.aim = null;
+    this.events.push('hauled');
+    this.leave(from);
+    return true;
   }
 
   /** Ends that, which sets the length of the rope where it is and starts the swing */
@@ -297,7 +404,7 @@ export class Game {
       this.goForAim();
       if (this.pressed !== null) {
         this.pressed += dt;
-        if (this.pressed >= HOLD && this.ready) {
+        if (this.pressed >= HOLD && this.ready && !this.tired) {
           this.startLowering();
         }
       }
@@ -316,11 +423,11 @@ export class Game {
     return events;
   }
 
-  /** The wall is as it was, so there's always a way up from a camp */
-  backToCamp (): void {
+  /** The wall is as it was, so there's always a way up from a camp. Going back by choice doesn't bring back any lives. */
+  backToCamp (lives = this.lives): void {
     const { camp: hold } = this;
     for (const climber of this.climbers) {
-      Object.assign(climber, { x: hold.x, y: hold.y, vx: 0, vy: 0, hold, air: null, grip: 1 });
+      Object.assign(climber, { x: hold.x, y: hold.y, vx: 0, vy: 0, hold, air: null, grip: 1, slips: null });
     }
     this.gone.clear();
     this.strain.clear();
@@ -328,7 +435,7 @@ export class Game {
     this.aim = null;
     this.paying = false;
     this.pressed = null;
-    this.lives = LIVES;
+    this.lives = lives;
     this.untilRockfall = this.nextRockfall();
     this.counts.lost++;
     this.events.push('lost');
@@ -345,7 +452,6 @@ export class Game {
     const climber = this.climbers[low];
     const from = climber.hold;
     const anchor = this.climbers[high];
-    anchor.grip = Math.max(READY, anchor.grip);
     this.active = low;
     this.aim = null;
     this.rope = from === null ? Math.max(SHORTEST, distance(climber, anchor)) : SHORTEST;
@@ -391,6 +497,7 @@ export class Game {
       this.aim = null; // something has gone since
     } else if ((this.arrived(climber) || climber.air === 'hanging') && this.arrived(partner)) {
       const from = climber.hold;
+      climber.grip = Math.max(Math.min(climber.grip, SPENT), climber.grip - MOVE_COST * distance(aim, from ?? climber));
       Object.assign(climber, { hold: aim, air: null });
       this.aim = null;
       this.events.push('moved');
@@ -433,11 +540,24 @@ export class Game {
       this.approach(climber, hold, CLIMB_SPEED * dt);
       return;
     }
-    const partner = this.climbers[other(i)];
-    const carrying = partner.air === 'lowering' || partner.air === 'swinging';
-    const ledge = hold.kind === 'ledge';
-    const change = carrying ? ledge ? -LEDGE_CARRY : -CARRY : ledge ? LEDGE_REST : REST;
-    climber.grip = Math.min(1, climber.grip + change * dt);
+    if (climber.slips !== null) {
+      climber.slips -= dt;
+      if (climber.slips <= 0) {
+        this.comeOff(i);
+      }
+      return;
+    }
+    const { air } = this.climbers[other(i)];
+    const carrying = air === 'lowering' || air === 'swinging';
+    if (hold.kind === 'ledge') {
+      climber.grip = Math.min(1, climber.grip + (carrying ? -LEDGE_CARRY : LEDGE_REST) * dt);
+    } else if (carrying) {
+      climber.grip -= CARRY * dt;
+    } else if (air === 'hanging') {
+      climber.grip = Math.max(climber.grip, Math.min(HANG_MOST, climber.grip + HANG_REST * dt));
+    } else if (air !== 'hauled') {
+      climber.grip = Math.min(1, climber.grip + REST * dt);
+    }
     if (hold.kind === 'loose' || (hold.kind === 'crumbling' && carrying)) {
       const strain = this.strain.get(hold) ?? 0;
       if (strain === 0) {
@@ -458,7 +578,7 @@ export class Game {
     const climber = this.climbers[i];
     const partner = this.climbers[other(i)];
     this.left = climber.hold;
-    Object.assign(climber, { hold: null, air: 'falling', vx: 0, vy: 0 });
+    Object.assign(climber, { hold: null, air: 'falling', vx: 0, vy: 0, slips: null });
     this.aim = null;
     if (partner.hold !== null) {
       this.slack = distance(climber, partner) + SLACK;
@@ -478,10 +598,11 @@ export class Game {
     } else if (climber.air === 'hauled') {
       if (this.approach(climber, { x: partner.x, y: partner.y - (this.grounded(partner) ? 0 : SHORTEST) }, HAUL_SPEED * dt)) {
         this.join(climber, partner);
+        climber.grip = Math.max(FRESH, climber.grip);
         this.events.push('pulled');
       }
     } else if (climber.air === 'hanging') {
-      Object.assign(climber, { x: partner.x, y: partner.y - SHORTEST });
+      Object.assign(climber, { x: partner.x, y: partner.y - SHORTEST, grip: Math.min(1, climber.grip + REST * dt) });
     } else if (climber.air === 'lowering') {
       if (this.paying) {
         this.rope = Math.min(longest(this.wall, partner), this.rope + PAY * dt);
@@ -493,8 +614,12 @@ export class Game {
         this.events.push('swung');
       }
     } else {
-      stepSwing(this.swing, this.rope, dt);
-      stopAtEdge(this.swing, partner, this.rope, this.wall.width);
+      const { speed } = this.swing;
+      if (stepSwing(this.swing, partner, this.rope, this.wall, dt)) {
+        this.events.push('snagged');
+      } else if (speed * this.swing.speed < 0) {
+        this.events.push('turned');
+      }
       Object.assign(climber, onRope(partner, this.rope, this.swing));
     }
   }
@@ -502,23 +627,28 @@ export class Game {
   private fly (i: 0 | 1, dt: number): void {
     const climber = this.climbers[i];
     const partner = this.climbers[other(i)];
+    const before = { x: climber.x, y: climber.y };
     stepFlight(climber, this.wall.width, dt);
     for (const hold of this.passing) {
-      if (climber.air !== 'flying' || !touches(climber, hold)) {
+      if (climber.air !== 'flying' || !grazes(climber, hold)) {
         this.passing.delete(hold);
       }
     }
     // The ground is no help from up here
-    const hold = this.wall.holds.find((each, at) => at > 0 && each !== this.left && !this.passing.has(each) && !this.gone.has(each) &&
-      (each !== partner.hold || each.kind === 'ledge') && (partner.hold === null || spans(partner, each)) && touches(climber, each));
+    const near = this.wall.holds.filter((each, at) => at > 0 && each !== this.left && !this.passing.has(each) && !this.gone.has(each) &&
+      (each !== partner.hold || each.kind === 'ledge') && (partner.hold === null || spans(partner, each)) && grazes(climber, each));
+    const touched = near.find((each) => touches(climber, each));
+    // With nobody to catch them, they make sure of it
+    const hold = touched ?? (climber.air === 'flying' && partner.hold !== null ? near.find((each) => slipsPast(before, climber, each)) : undefined);
     if (hold !== undefined) {
-      Object.assign(climber, { hold, air: null, vx: 0, vy: 0, grip: Math.max(FRESH, climber.grip) });
+      const slips = touched === undefined ? SLIP : null;
+      Object.assign(climber, { hold, air: null, vx: 0, vy: 0, grip: Math.max(FRESH, climber.grip), slips });
       if (partner.hold === null) { // they're the one who needs help now
         this.active = other(i);
         this.slack = distance(climber, partner) + SLACK;
       }
       this.counts.grabs++;
-      this.events.push('grabbed');
+      this.events.push(slips === null ? 'grabbed' : 'slipping');
     } else if (climber.air === 'falling' && partner.hold !== null && distance(climber, partner) > this.slack) {
       this.catch(i);
     } else if (climber.y < Math.max(0, partner.hold === null ? 0 : partner.y - DEEP)) {
@@ -548,10 +678,11 @@ export class Game {
     this.lives--;
     this.events.push('died');
     if (this.lives === 0 || partner.hold === null) {
-      this.backToCamp();
+      this.backToCamp(LIVES);
       return;
     }
     this.climbers[i].grip = 1;
+    partner.grip = 1; // everyone has a moment
     this.join(this.climbers[i], partner);
   }
 
@@ -559,13 +690,12 @@ export class Game {
     return hold === this.wall.holds[0];
   }
 
-  /** Ends up hanging below a partner, who has a rest. That goes for a ledge too, which they have to climb onto. Only on the ground is there no room below. */
+  /** Ends up hanging below a partner. That goes for a ledge too, which they have to climb onto. Only on the ground is there no room below. */
   private join (climber: Climber, partner: Climber): void {
     const ground = this.grounded(partner);
     Object.assign(climber, {
-      x: partner.x, y: partner.y - (ground ? 0 : SHORTEST), vx: 0, vy: 0, hold: ground ? partner.hold : null, air: ground ? null : 'hanging'
+      x: partner.x, y: partner.y - (ground ? 0 : SHORTEST), vx: 0, vy: 0, hold: ground ? partner.hold : null, air: ground ? null : 'hanging', slips: null
     });
-    partner.grip = 1;
   }
 
   /** Whether someone stays on their hold when the rope pulls at a speed */

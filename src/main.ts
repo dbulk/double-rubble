@@ -1,29 +1,33 @@
 import { Shell, type Content } from '@dbulk/game-shell/shell';
+import { makeClimb } from './backdrop.ts';
 import { Game } from './game.ts';
 import { keyDirection, pick, pressed, ropeButton, type Target } from './input.ts';
+import { logo } from './logo.ts';
 import { Loop } from './loop.ts';
 import { climberPicker, readPair } from './picker.ts';
 import { seeded } from './random.ts';
 import { Renderer } from './renderer.ts';
 import { Sound } from './sound.ts';
 import styles from './styles.ts';
-import { FIRST_WALL, type Hold } from './wall.ts';
+import { FIRST_WALL, WALLS, type Hold } from './wall.ts';
 
-const HELP = `Get both climbers to the top ledge. Click a lit hold to climb to it, and the other climber to change to them.
+const HELP = 'Get both climbers to the flag. Hold Rope to swing, press the wall to let go. Tap Rope to pull up.';
 
-The gaps are too wide to climb. Hold the Rope button, and the lower climber is let down from the higher one. Release to set the length of the rope, and they run to and fro. Click the wall to let go, and they fly on the way they were going. Touch a hold to grab it, or fall and lose a life. Faded holds are too far away for the rope.
-
-The one holding on gets tired, as their ring shows. Pull up calls off the swing, and the other hangs just below, ready to go again. It takes some strength: once the ring is down to the white mark and turns red, it's too late. When the ring runs out, they drop the other.
-
-Round holds are solid. Wedges go soon after you grab them, and the ones in pieces when you leave. If the rope is red, a slip takes both back to the last ledge they shared.
-
-Keys: arrows pick a hold, Space climbs to it. Hold R to lower, then press Space to let go or R to pull up. X changes climber, C goes back to camp`;
+const SURE = 3000; // ms to press Camp again in
+const SHARPENS = 16; // frames, more than there are parts of the rock in view
+const FINGER = 22; // pixels a press can be off by, where the wall is small
 
 const newClimb = (): Game => new Game(FIRST_WALL, seeded(Math.floor(Math.random() * 2 ** 32)));
 
+const clock = (time: number): string => `${Math.floor(time / 60)}:${String(Math.floor(time % 60)).padStart(2, '0')}`;
+
 class GameElement extends Shell {
   protected readonly sound = new Sound(this.volume);
+  protected readonly logo = logo;
+  protected readonly backdrop = makeClimb();
   private game = newClimb();
+  private begun = false; // whether there's a climb to come back to
+  private asked = -Infinity; // when Camp was pressed, as it takes a second press
   private chosen = readPair(this.store.load('climbers')); // for the next game
   protected readonly choices = climberPicker(this.chosen, (pair) => {
     this.chosen = pair;
@@ -33,6 +37,7 @@ class GameElement extends Shell {
   private picked: Hold | undefined;
   private mouse: { x: number, y: number } | undefined; // on the page, while it's over the wall and in use
   private readonly rope = this.button('Rope', () => { }, 'rope'); // it's held, so a click is not enough
+  private readonly camp = this.button('Camp', () => { this.giveUp(); });
   private readonly loop = new Loop(
     (dt) => { this.step(dt); },
     (elapsed) => { this.draw(elapsed); }
@@ -44,6 +49,7 @@ class GameElement extends Shell {
     canvas.role = 'img';
     canvas.addEventListener('pointerdown', (event) => {
       this.sound.unlock();
+      this.renderer.usedBy(event.pointerType);
       this.press(event);
     });
     canvas.addEventListener('pointermove', (event) => {
@@ -63,16 +69,16 @@ class GameElement extends Shell {
         this.useRope();
       }
     });
-    for (const type of ['pointerup', 'pointercancel']) {
-      this.rope.addEventListener(type, () => { this.game.setRope(); });
-    }
-    this.page.querySelector('header')?.append(this.button('Camp', () => { this.giveUp(); }));
+    this.rope.addEventListener('pointerup', () => { this.game.releaseRope(); });
+    this.rope.addEventListener('pointercancel', () => { this.game.setRope(); });
+    this.page.querySelector('header')?.append(this.camp);
     this.page.append(canvas, this.rope);
     this.draw();
   }
 
   protected newGame (): void {
     this.game = newClimb();
+    this.begun = true;
     this.picked = undefined;
     this.renderer.looks = this.chosen;
     this.renderer.jump();
@@ -80,13 +86,38 @@ class GameElement extends Shell {
   }
 
   protected setPlaying (playing: boolean): void {
+    this.camp.disabled = !playing;
     this.game.setRope(); // the release would be missed
     if (playing) {
       this.loop.start();
     } else {
       this.loop.stop();
+      this.sound.blow(null);
+      this.keep();
     }
     this.draw();
+  }
+
+  /** Carries on with the climb from last time, by the same two */
+  protected findSaved (): Promise<boolean> {
+    const { game, climbers } = (this.store.load('climb') ?? {}) as { game?: unknown, climbers?: unknown };
+    const saved = Game.load(WALLS, game, seeded(Math.floor(Math.random() * 2 ** 32)));
+    this.begun = saved !== null;
+    if (saved !== null) {
+      this.game = saved;
+      this.picked = undefined;
+      this.renderer.looks = readPair(climbers);
+      this.renderer.jump();
+    }
+    return Promise.resolve(this.begun);
+  }
+
+  /** Saves the climb, if there is one and it isn't over */
+  private keep (): void {
+    if (this.begun) {
+      this.store.save('climb', this.game.won ? null : { game: this.game.save(), climbers: this.renderer.looks.map(({ id }) => id) });
+      this.begun = !this.game.won;
+    }
   }
 
   protected helpContent (): Content {
@@ -116,7 +147,7 @@ class GameElement extends Shell {
       if (event.repeat) {
         return;
       }
-      if (!this.game.letGo() && this.picked !== undefined) {
+      if (!this.game.steady() && !this.game.letGo() && this.picked !== undefined) {
         this.game.climb(this.picked);
       }
       this.picked = undefined;
@@ -138,25 +169,36 @@ class GameElement extends Shell {
     const resizing = new ResizeObserver(() => {
       this.renderer.resize();
       this.draw();
+      this.sharpen(SHARPENS);
     });
     resizing.observe(this.renderer.canvas);
     window.addEventListener('keyup', ({ code }) => {
       if (code === 'KeyR') {
-        this.game.setRope();
+        this.game.releaseRope();
       }
     }, { signal });
     window.addEventListener('blur', () => { this.game.setRope(); }, { signal });
     signal.addEventListener('abort', () => { resizing.disconnect(); });
   }
 
+  /** The rock is painted a part at a time, over the frames after a new size, which there are none of while it's paused */
+  private sharpen (frames: number): void {
+    if (frames > 0 && !this.loop.running) {
+      requestAnimationFrame(() => {
+        this.draw();
+        this.sharpen(frames - 1);
+      });
+    }
+  }
+
   private press (event: PointerEvent): void {
     const { game } = this;
     const point = this.renderer.toWall(game, event.clientX, event.clientY);
     this.picked = undefined;
-    if (game.letGo()) {
+    if (game.steady() || game.letGo()) {
       return;
     }
-    const target = pressed(game, point);
+    const target = pressed(game, point, this.renderer.meters(game, FINGER));
     if (target === 'swap') {
       game.swap();
     } else if (target !== null) {
@@ -176,15 +218,25 @@ class GameElement extends Shell {
   /** What a click or Space would go for now */
   private target (): Target | undefined {
     const { game, mouse, picked } = this;
-    return picked ?? (mouse === undefined ? undefined : pressed(game, this.renderer.toWall(game, mouse.x, mouse.y)) ?? undefined);
+    return picked ?? (mouse === undefined ? undefined : pressed(game, this.renderer.toWall(game, mouse.x, mouse.y), this.renderer.meters(game, FINGER)) ?? undefined);
   }
 
-  /** For when there's no way on, as what they needed has broken off */
+  /** For when there's no way on, as what they needed has broken off. It takes two presses, as it loses the climb since the camp. */
   private giveUp (): void {
-    if (this.state === 'playing') {
+    if (this.state !== 'playing') {
+      return;
+    }
+    if (!this.sure) {
+      this.asked = performance.now();
+    } else {
+      this.asked = -Infinity;
       this.picked = undefined;
       this.game.backToCamp();
     }
+  }
+
+  private get sure (): boolean {
+    return performance.now() - this.asked < SURE;
   }
 
   private step (dt: number): void {
@@ -193,11 +245,19 @@ class GameElement extends Shell {
       this.sound.play(event);
       if (event === 'fell' || event === 'lost' || event === 'lowered') {
         this.picked = undefined;
+      } else if (event === 'camp') {
+        this.keep();
       } else if (event === 'won') {
         const { throws, grabs, deaths, lost } = game.counts;
-        const seconds = Math.floor(game.time);
+        const { id } = game.wall;
+        const best = (this.store.load('best') ?? {}) as Partial<Record<string, number>>;
+        const before = best[id];
+        const isBest = before === undefined || game.time < before;
+        if (isBest) {
+          this.store.save('best', { ...best, [id]: game.time });
+        }
         this.finish('You made it to the top', {
-          note: `Time: ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}\nJumps: ${throws}\nCaught a hold: ${grabs}\nLives lost: ${deaths}\nBack to camp: ${lost}`
+          note: `Time: ${clock(game.time)}\n${isBest ? 'Your best yet!' : `Your best: ${clock(before)}`}\n\nJumps: ${throws}\nCaught a hold: ${grabs}\nLives lost: ${deaths}\nBack to camp: ${lost}`
         });
       }
     }
@@ -213,6 +273,13 @@ class GameElement extends Shell {
       this.rope.textContent = ropeLabel;
     }
     this.rope.setAttribute('aria-disabled', String(!works));
+    const campLabel = this.sure ? 'Sure?' : 'Camp';
+    if (this.camp.textContent !== campLabel) {
+      this.camp.textContent = campLabel;
+    }
+    if (this.state === 'playing') {
+      this.sound.blow(Math.min(1, Math.max(...game.climbers.map(({ y }) => y)) / game.wall.height));
+    }
     const [first, second] = game.climbers.map(({ y }) => Math.round(y));
     const label = `Two climbers on a rope, ${first} and ${second} meters up a wall. The ${game.active === 0 ? 'first' : 'second'} is ${game.climber.air ?? 'climbing'}.`;
     if (renderer.canvas.ariaLabel !== label) {

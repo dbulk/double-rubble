@@ -1,4 +1,5 @@
-import { ROPE, distance, spans, type Climber, type Game } from './game.ts';
+import { ROPE, spans, type Climber, type Game } from './game.ts';
+import { distance } from './swing.ts';
 import { ARM, CHEST, upward, type Figure, type Limb } from './figure.ts';
 import { Rope } from './rope.ts';
 import type { Hold, Point } from './wall.ts';
@@ -201,7 +202,7 @@ export class Motion {
     const spring = hold !== null ? CLIMBS : climber.air === 'hauled' ? HAULED : climber.air === 'lowering' ? LOWERED : HANGING;
     const offset = this.offset(game, i, calm);
     if (partner.air === 'swinging' || partner.air === 'hauled' || partner.air === 'lowering' || partner.air === 'hanging') {
-      const pull = this.pull(climber, partner);
+      const pull = this.pull(climber, partner, game.snag ?? partner);
       offset.x += pull.x * (calm ? 0.3 : 1);
       offset.y += pull.y * (calm ? 0.3 : 1);
     }
@@ -210,7 +211,7 @@ export class Motion {
 
   /** How far from where the rules have someone they're drawn, once they've settled */
   private offset ({ climbers }: Game, i: 0 | 1, calm: boolean): { x: number, y: number } {
-    const { hold, air, grip } = climbers[i];
+    const { hold, air, grip, slips } = climbers[i];
     const partner = climbers[1 - i];
     const heave = calm ? 0 : HEAVE * Math.sin(this.time * HEAVES);
     if (hold !== null) {
@@ -219,7 +220,7 @@ export class Motion {
         const shared = distance(climbers[0], climbers[1]) < 0.1;
         return { x: shared ? i === 0 ? -APART : APART : 0, y: STANDS + lift };
       }
-      return { x: this.bodies[i].lead === 1 ? -BESIDE : BESIDE, y: lift - HANGS - DROOPS * this.tired(grip) };
+      return { x: this.bodies[i].lead === 1 ? -BESIDE : BESIDE, y: lift - HANGS - DROOPS * (slips === null ? this.tired(grip) : 2) };
     }
     if (air === 'hauled') {
       const far = Math.max(0.1, distance(climbers[i], partner));
@@ -233,11 +234,11 @@ export class Motion {
   }
 
   /** How far the one holding on is pulled towards someone on the rope, more the faster they swing */
-  private pull (climber: Climber, partner: Climber): Point {
-    const far = Math.max(0.5, distance(climber, partner));
+  private pull (climber: Climber, partner: Climber, to: Point): Point {
+    const far = Math.max(0.5, distance(climber, to));
     const speed = partner.air === 'swinging' ? Math.hypot(partner.vx, partner.vy) : 0;
-    const much = Math.min(MOST_TUG, TUG * (Math.max(0, climber.y - partner.y) / far + speed ** 2 / far / GRAVITY));
-    return { x: (partner.x - climber.x) / far * much, y: (partner.y - climber.y) / far * much };
+    const much = Math.min(MOST_TUG, TUG * (Math.max(0, climber.y - to.y) / far + speed ** 2 / far / GRAVITY));
+    return { x: (to.x - climber.x) / far * much, y: (to.y - climber.y) / far * much };
   }
 
   private moveLimbs (body: Body, pose: Pose, elapsed: number): void {
@@ -278,14 +279,14 @@ export class Motion {
     if (hold !== null) {
       const partner = game.climbers[1 - i];
       const belays = partner.air === 'lowering' || partner.air === 'swinging' || partner.air === 'hauled' || partner.air === 'hanging';
-      const rope = belays ? this.towards(body, this.bodies[1 - i], 0.32) : null;
+      const rope = belays ? this.towards(body, game.snag ?? this.bodies[1 - i], 0.32) : null;
       if (hold.kind === 'ledge' && Math.abs(body.x - hold.x) <= (hold.half ?? 0) + 0.2 && body.y > hold.y - 0.25) {
         return this.standing(body, hold, rope);
       }
-      return distance(body, hold) > NEAR ? this.climbing(body, hold) : this.gripping(body, hold, climber.grip, rope, calm);
+      return distance(body, hold) > NEAR ? this.climbing(body, hold) : this.gripping(body, hold, climber.slips === null ? climber.grip : 0, rope, calm);
     }
     switch (climber.air) {
-      case 'swinging': return this.running(body, this.bodies[1 - i]);
+      case 'swinging': return this.running(body, game.snag ?? this.bodies[1 - i]);
       case 'flying': return this.flying(game, i, calm);
       case 'falling': return this.flailing(body, calm);
       default: return this.roped(body, this.bodies[1 - i], climber.air, calm);
@@ -358,8 +359,8 @@ export class Motion {
   }
 
   /** To and fro along the rock, upright along the rope */
-  private running (body: Body, partner: Body): Pose {
-    const rope = this.towards(body, partner, 1);
+  private running (body: Body, from: Point): Pose {
+    const rope = this.towards(body, from, 1);
     const across = { x: rope.y, y: -rope.x };
     const speed = body.vx * across.x + body.vy * across.y;
     const effort = Math.min(1, Math.abs(speed) / 3.5);
@@ -479,6 +480,11 @@ export class Motion {
       this.rope.turn();
     }
     const [from, to] = this.far === 0 ? [second, first] : [first, second];
+    if (game.snag !== null) {
+      this.length = distance(from, game.snag) + distance(game.snag, to);
+      this.rope.layRound(from, game.snag, to);
+      return;
+    }
     this.rope.update(from, to, this.length, held, elapsed, calm);
   }
 }

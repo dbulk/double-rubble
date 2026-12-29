@@ -1,28 +1,20 @@
 import { Cliff } from './cliff.ts';
 import { seeded } from './random.ts';
+import type { Color, Light } from './scenery.ts';
 import { SIDE, type Point, type Wall } from './wall.ts';
 
 type Context = CanvasRenderingContext2D;
-type Color = readonly [number, number, number];
-
-/** What the light is like some way up, from dawn at the bottom to dusk at the top */
-interface Light { at: number, high: Color, low: Color, haze: Color, tint: Color }
-const LIGHTS: readonly Light[] = [
-  { at: 0, high: [74, 92, 150], low: [250, 190, 150], haze: [206, 160, 168], tint: [232, 150, 130] },
-  { at: 0.35, high: [70, 144, 205], low: [208, 231, 243], haze: [160, 194, 218], tint: [170, 205, 235] },
-  { at: 0.7, high: [84, 142, 196], low: [250, 226, 180], haze: [196, 190, 186], tint: [250, 215, 150] },
-  { at: 1, high: [48, 46, 104], low: [246, 134, 98], haze: [150, 98, 128], tint: [230, 110, 100] }
-];
 const SNOW: Color = [240, 245, 250];
 
 const mix = (a: Color, b: Color, part: number): Color => [0, 1, 2].map((i) => a[i] + (b[i] - a[i]) * part) as unknown as Color;
 const css = ([r, g, b]: Color, alpha = 1): string => `rgb(${Math.round(r)} ${Math.round(g)} ${Math.round(b)} / ${alpha})`;
 
-function lightAt (up: number): Light {
-  const next = Math.max(1, LIGHTS.findIndex(({ at }) => at >= up));
-  const [from, to] = [LIGHTS[next - 1], LIGHTS[next]];
-  const part = (up - from.at) / (to.at - from.at);
-  return { at: up, high: mix(from.high, to.high, part), low: mix(from.low, to.low, part), haze: mix(from.haze, to.haze, part), tint: mix(from.tint, to.tint, part) };
+/** What the light is like, from 0 to 1 over a day. After that it's night, until morning comes again at 2. */
+function lightAt (lights: readonly Light[], day: number): Light {
+  const next = lights.findIndex(({ at }) => at >= day);
+  const [from, to] = next === -1 ? [lights[lights.length - 1], { ...lights[0], at: 2 }] : [lights[Math.max(1, next) - 1], lights[Math.max(1, next)]];
+  const part = (day - from.at) / (to.at - from.at);
+  return { at: day, high: mix(from.high, to.high, part), low: mix(from.low, to.low, part), haze: mix(from.haze, to.haze, part), tint: mix(from.tint, to.tint, part) };
 }
 
 /** Peaks behind each other. Sizes are parts of the height of the view. */
@@ -61,24 +53,30 @@ export class Mountain {
     this.cliff = new Cliff(wall);
   }
 
-  /** Fills the view with everything far away. up is how far up the climb the view is, from 0 to 1. */
-  drawFar (context: Context, width: number, height: number, up: number, time: number): void {
-    const light = lightAt(up);
+  /**
+   * Fills the view with everything far away. up is how far up the climb the view is, from 0 to 1.
+   * The day goes by with that, unless it's given a time of its own, which is night from 1 to 2.
+   */
+  drawFar (context: Context, width: number, height: number, up: number, time: number, day = up): void {
+    const light = lightAt(this.wall.scenery.lights, day);
     const sky = context.createLinearGradient(0, 0, 0, height * 0.85);
     sky.addColorStop(0, css(light.high));
     sky.addColorStop(1, css(light.low));
     context.fillStyle = sky;
     context.fillRect(0, 0, width, height);
-    this.sun(context, width, height, up);
+    this.sun(context, width, height, day);
     this.clouds(context, width, height, up, time);
     for (const each of RANGES) {
       this.range(context, each, light, width, height, up);
     }
   }
 
-  /** Over from one side to the other in a day */
-  private sun (context: Context, width: number, height: number, up: number): void {
-    const [x, y] = [width * (0.08 + 0.84 * up), height * (0.5 - 0.38 * Math.sin(Math.PI * (0.1 + 0.8 * up)))];
+  /** Over from one side to the other in a day, and below what's in view at night */
+  private sun (context: Context, width: number, height: number, day: number): void {
+    const night = Math.max(0, day - 1);
+    const sunk = 1.6 * Math.min(night, 1 - night) * (night > 0 ? 1 : 0);
+    const over = night > 0 ? Math.round(1 - night) : day;
+    const [x, y] = [width * (0.08 + 0.84 * over), height * (0.5 + sunk - 0.38 * Math.sin(Math.PI * (0.1 + 0.8 * over)))];
     for (const [size, alpha] of [[0.11, 0.15], [0.075, 0.25], [0.045, 1]]) {
       context.fillStyle = css([255, 240, 205], alpha);
       context.beginPath();
@@ -127,10 +125,13 @@ export class Mountain {
     context.fillRect(0, floor - 1, width, height);
   }
 
-  /** The face, in meters, with scale pixels in one. left and right are the edges of the view, which the snow at the bottom reaches. */
-  drawFace (context: Context, scale: number, up: number, left: number, right: number): void {
-    const { tint } = lightAt(up);
-    this.cliff.draw(context, scale);
+  /**
+   * The face, in meters, with scale pixels in one. day is as for drawFar. The rest are the edges of the view, which the
+   * snow at the bottom reaches to the sides.
+   */
+  drawFace (context: Context, scale: number, day: number, left: number, right: number, bottom: number, top: number): void {
+    const { tint } = lightAt(this.wall.scenery.lights, day);
+    this.cliff.draw(context, scale, bottom, top);
     context.fillStyle = css(tint, 0.13);
     context.fill(this.cliff.face);
     // Drifts at the foot of it, which the climbers start on
