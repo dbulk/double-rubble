@@ -1,13 +1,15 @@
-import { LIVES, LOOSE, distance, spans, type Climber, type Game, type Stone } from './game.ts';
+import { reducedMotion } from '@dbulk/game-shell';
+import { drawFigure } from './figure.ts';
+import { LIVES, LOOSE, spans, type Climber, type Game, type Stone } from './game.ts';
 import { hint } from './input.ts';
+import { LEDGE_TOP, Motion, type Body } from './motion.ts';
 import { SIDE, type Hold, type Point, type Wall } from './wall.ts';
 
 const JACKETS = ['#e8542f', '#2f9be8'] as const;
-const CLIMBER = 0.28; // meters
+const RING = 0.5; // meters, round the active climber
 const VIEW = 9; // meters of wall that always show, from bottom to top
 const BELOW = 3.7; // meters from the middle of the view to the lower climber, at most
 const ABOVE = 1; // and to the higher one, which leaves room for the longest swing
-const APART = 0.4; // meters each stands to the side when they share a hold
 const BEYOND = 0.35; // how solid the holds the rope is too short for look during a swing
 const FOLLOW = 4; // how fast the view catches up with the climbers
 const ROPE_SAFE = '#ffd23f';
@@ -17,7 +19,7 @@ const ROPE_UNSAFE = '#ff4d4d';
 export class Renderer {
   readonly canvas = document.createElement('canvas');
   private readonly context = this.canvas.getContext('2d') as CanvasRenderingContext2D;
-  private apart = 1; // how far they've stepped to the side, from 0 to 1
+  private readonly motion = new Motion();
   private wide = 0; // pixels the wall takes up
   private middle: number | undefined; // how far up the wall the view is
 
@@ -30,7 +32,7 @@ export class Renderer {
   /** Goes straight to the climbers with the next draw */
   jump (): void {
     this.middle = undefined;
-    this.apart = 1; // they start together
+    this.motion.reset();
   }
 
   /** Pixels in a meter */
@@ -75,14 +77,11 @@ export class Renderer {
       }
     }
 
-    // Side by side when they share a ledge
-    const shared = distance(...climbers) < 0.1;
-    this.apart = Number(shared) + (this.apart - Number(shared)) * Math.exp(-2 * FOLLOW * elapsed);
-    const places = climbers.map(({ x, y }, i) => ({ x: x + (i === 0 ? -APART : APART) * this.apart, y }));
-    if (climbers.every(({ air }) => air !== 'flying')) {
-      this.line(places[0], places[1], game.safe ? ROPE_SAFE : ROPE_UNSAFE);
-    }
-    climbers.forEach((each, i) => { this.climber(each, places[i], JACKETS[i], i === active); });
+    this.motion.update(game, elapsed, reducedMotion());
+    const { bodies, rope } = this.motion;
+    climbers.forEach((each, i) => { this.rings(each, bodies[i], i === active); });
+    this.line(rope.beads, game.safe ? ROPE_SAFE : ROPE_UNSAFE);
+    bodies.forEach((body, i) => { drawFigure(context, body, JACKETS[i]); });
     for (const stone of game.stones) {
       this.stone(stone, Math.min(middle + tall / 2, wall.height) - 0.3, game.time);
     }
@@ -135,7 +134,7 @@ export class Renderer {
     context.beginPath();
     if (kind === 'ledge') {
       context.fillStyle = reachable ? '#e3e6e8' : '#8b9299';
-      context.rect(x - half, y - 0.45, 2 * half, 0.2);
+      context.rect(x - half, y - LEDGE_TOP - 0.2, 2 * half, 0.2);
     } else if (kind === 'solid') {
       context.fillStyle = reachable ? '#e3e6e8' : '#8b9299';
       context.arc(x, y, 0.18, 0, 2 * Math.PI);
@@ -158,20 +157,17 @@ export class Renderer {
     context.globalAlpha = 1;
   }
 
-  private climber ({ grip }: Climber, place: Point, jacket: string, active: boolean): void {
+  /** Shows who's active, and the grip they have left */
+  private rings ({ grip }: Climber, body: Body, active: boolean): void {
     const { context } = this;
-    context.fillStyle = jacket;
-    context.beginPath();
-    context.arc(place.x, place.y, CLIMBER, 0, 2 * Math.PI);
-    context.fill();
     if (active) {
-      this.ring(place, CLIMBER + 0.06);
+      this.ring(body, RING);
     }
     if (grip < 1) {
       context.strokeStyle = grip < 0.4 ? '#ff4d4d' : '#7ddc7d';
       context.lineWidth = 0.1;
       context.beginPath();
-      context.arc(place.x, place.y, CLIMBER + 0.18, Math.PI / 2, Math.PI / 2 - 2 * Math.PI * Math.max(0, grip), true);
+      context.arc(body.x, body.y, RING + 0.12, Math.PI / 2, Math.PI / 2 - 2 * Math.PI * Math.max(0, grip), true);
       context.stroke();
     }
   }
@@ -196,13 +192,20 @@ export class Renderer {
     context.fill();
   }
 
-  private line (from: Point, to: Point, color: string): void {
+  /** A smooth line through the middle of each piece */
+  private line (points: readonly Point[], color: string): void {
     const { context } = this;
     context.strokeStyle = color;
     context.lineWidth = 0.07;
+    context.lineJoin = 'round';
     context.beginPath();
-    context.moveTo(from.x, from.y);
-    context.lineTo(to.x, to.y);
+    context.moveTo(points[0].x, points[0].y);
+    for (let i = 1; i < points.length - 1; i++) {
+      const [{ x, y }, next] = [points[i], points[i + 1]];
+      context.quadraticCurveTo(x, y, (x + next.x) / 2, (y + next.y) / 2);
+    }
+    const { x, y } = points[points.length - 1];
+    context.lineTo(x, y);
     context.stroke();
   }
 
