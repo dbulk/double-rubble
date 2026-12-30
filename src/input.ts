@@ -52,38 +52,54 @@ export function pick (game: Game, from: Hold | undefined, [dx, dy]: readonly [nu
   return best ?? from;
 }
 
-/** What the rope button does now, and whether it can */
-export function ropeButton (game: Game): { label: string, works: boolean } {
+/** What the rope button does now, and whether it can. With both, a tap pulls up and holding it lowers. */
+export function ropeButton (game: Game): { label: string, lowers: boolean, pulls: boolean, works: boolean } {
   if (game.out) {
-    return { label: 'Pull up', works: game.canPullUp };
+    return { label: 'Pull up', lowers: false, pulls: true, works: game.canPullUp };
   }
   const { climbers, climber: { air }, wall } = game;
   const high = climbers.some(({ hold }) => hold !== null && hold !== wall.holds[0]);
-  return { label: 'Rope', works: high && air !== 'flying' && air !== 'falling' && !game.won };
+  const pulls = game.canBringUp;
+  const lowers = !pulls || (!game.tooLow && !game.tired);
+  return {
+    label: !pulls ? 'Lower' : lowers ? 'Lower / Pull up' : 'Pull up',
+    lowers,
+    pulls,
+    works: high && air !== 'flying' && air !== 'falling' && !game.won
+  };
 }
 
-/** What to do now, in a few words. press is what the player does: click or tap. */
-export function hint (game: Game, press: 'click' | 'tap'): string {
+/** What the player last used */
+export type Using = 'mouse' | 'touch' | 'keys';
+
+/** What to do now, in a few words */
+export function hint (game: Game, using: Using): string {
   const { climbers, wall, climber } = game;
-  const Press = press === 'click' ? 'Click' : 'Tap';
+  const keys = using === 'keys';
+  const press = keys ? 'press Space' : using === 'touch' ? 'tap' : 'click';
+  const Press = press[0].toUpperCase() + press.slice(1);
+  const letGo = keys ? 'press Space to let go' : `${press} the wall to let go`;
+  const toLit = keys ? 'pick a lit hold' : `${press} a lit hold`;
+  const rope = keys ? 'R' : 'the rope button';
   if (game.slipping) {
     return `Slipping! ${Press} to get a proper grip`;
   }
   switch (climber.air) {
     case 'lowering': return game.out ? '' : 'Release to set the rope';
-    case 'swinging': return game.canPullUp ? `${Press} the wall to let go` : `Too tired to pull them up: ${press} the wall to let go`;
-    case 'hanging': return game.tooLow ? `Too low to swing far: ${press} a lit hold` : game.tired ? 'They need a rest before another swing' : `Hold Rope to swing again, or ${press} a lit hold`;
+    case 'swinging': return game.canPullUp ? letGo[0].toUpperCase() + letGo.slice(1) : `Too tired to pull them up: ${letGo}`;
+    case 'hanging': return game.tooLow ? `Too low to swing far: ${toLit}` : game.tired ? 'They need a rest before another swing' : `Hold ${rope} to swing again, or ${toLit}`;
     case 'hauled': return 'Pulling them up';
     case null: break;
     default: return '';
   }
   if (climbers.every(({ hold }) => hold === wall.holds[0])) {
-    return `${Press} a hold to climb to it`;
+    return keys ? 'Arrows pick a hold, Space climbs to it, X changes climber' : `${Press} a hold to climb to it`;
   }
   if (game.ready) {
-    const bring = game.canBringUp ? 'Tap Rope to pull up your partner' : '';
-    const swing = game.tooLow ? '' : game.tired ? 'Rest before lowering anyone' : 'Hold Rope to lower a climber';
-    return bring !== '' && swing !== '' ? `${swing}, or tap it to pull up your partner` : bring + swing || 'Climb higher: the rope is too short to swing far from here';
+    const bring = game.canBringUp ? `Tap ${rope} to pull up your partner` : '';
+    const swing = game.tooLow ? '' : game.tired ? 'Rest before lowering anyone' : `Hold ${rope} to lower a climber`;
+    const both = game.tired ? `${swing}, or tap ${rope} to pull up your partner` : `${swing}, or tap it to pull up your partner`;
+    return bring !== '' && swing !== '' ? both : bring + swing || 'Climb higher: the rope is too short to swing far from here';
   }
   return '';
 }

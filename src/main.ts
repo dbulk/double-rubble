@@ -1,6 +1,7 @@
 import { el, link } from '@dbulk/game-shell';
 import { Shell, type Content } from '@dbulk/game-shell/shell';
 import { makeClimb } from './backdrop.ts';
+import { makeCoil } from './coil.ts';
 import { Game } from './game.ts';
 import { keyDirection, pick, pressed, ropeButton, type Target } from './input.ts';
 import { logo } from './logo.ts';
@@ -13,7 +14,8 @@ import styles from './styles.ts';
 import type { Hold, Wall } from './wall.ts';
 import { WALLS } from './walls.ts';
 
-const HELP = 'Get both climbers to the flag. Hold Rope to swing, press the wall to let go. Tap Rope to pull up. No way on? Climb back down, or go back to camp.';
+const HELP = 'Get both climbers to the flag. Hold the rope button to swing, press the wall to let go. Tap it to pull up. No way on? Climb back down, or go back to camp.';
+const KEYS = 'Arrows: pick a hold\nSpace: climb, or let go\nR: hold to lower, tap to pull up\nX: change climber\nC: camp';
 
 const SURE = 3000; // ms to press Camp again in
 const SHARPENS = 16; // frames, more than there are parts of the rock in view
@@ -51,7 +53,7 @@ class GameElement extends Shell {
   private readonly renderer = new Renderer(this.chosen);
   private picked: Hold | undefined;
   private mouse: { x: number, y: number } | undefined; // on the page, while it's over the wall and in use
-  private readonly rope = this.button('Rope', () => { }, 'rope'); // it's held, so a click is not enough
+  private readonly rope = makeCoil();
   private readonly camp = this.button('Camp', () => { this.giveUp(); });
   private readonly loop = new Loop(
     (dt) => { this.step(dt); },
@@ -69,7 +71,7 @@ class GameElement extends Shell {
     canvas.role = 'img';
     canvas.addEventListener('pointerdown', (event) => {
       this.sound.unlock();
-      this.renderer.usedBy(event.pointerType);
+      this.usedBy(event);
       this.press(event);
     });
     canvas.addEventListener('pointermove', (event) => {
@@ -85,6 +87,7 @@ class GameElement extends Shell {
     this.rope.addEventListener('pointerdown', (event) => {
       if (event.button === 0) {
         this.sound.unlock();
+        this.usedBy(event);
         this.rope.setPointerCapture(event.pointerId);
         this.useRope();
       }
@@ -160,7 +163,7 @@ class GameElement extends Shell {
   }
 
   protected helpContent (): Content {
-    return [HELP];
+    return matchMedia('(any-hover: hover)').matches ? [HELP, KEYS] : [HELP]; // a phone has no keys
   }
 
   protected creditsContent (): Content {
@@ -177,6 +180,9 @@ class GameElement extends Shell {
     }
     this.sound.unlock();
     const direction = keyDirection(event.code);
+    if (direction !== undefined || ['Space', 'KeyR', 'KeyX'].includes(event.code)) {
+      this.renderer.using = 'keys';
+    }
     if (direction !== undefined) {
       event.preventDefault(); // no scrolling
       this.picked = pick(this.game, this.picked, direction);
@@ -207,6 +213,7 @@ class GameElement extends Shell {
   protected listen (signal: AbortSignal): void {
     const resizing = new ResizeObserver(() => {
       this.renderer.resize();
+      this.renderer.covered = this.renderer.canvas.getBoundingClientRect().bottom - this.rope.getBoundingClientRect().top;
       this.draw();
       this.sharpen(SHARPENS);
     });
@@ -243,6 +250,11 @@ class GameElement extends Shell {
     } else if (target !== null) {
       game.climb(target);
     }
+  }
+
+  /** Has the hints fit how they play */
+  private usedBy ({ pointerType }: PointerEvent): void {
+    this.renderer.using = pointerType === 'touch' ? 'touch' : 'mouse';
   }
 
   /** Pulls up whoever is out on the rope, and otherwise lowers someone for as long as it's held */
@@ -320,11 +332,7 @@ class GameElement extends Shell {
     const target = this.state === 'playing' ? this.target() : undefined;
     renderer.draw(game, elapsed, target);
     renderer.canvas.style.cursor = target === undefined ? '' : 'pointer';
-    const { label: ropeLabel, works } = ropeButton(game);
-    if (this.rope.textContent !== ropeLabel) {
-      this.rope.textContent = ropeLabel;
-    }
-    this.rope.setAttribute('aria-disabled', String(!works));
+    this.showRope();
     const campLabel = this.sure ? 'Sure?' : 'Camp';
     if (this.camp.textContent !== campLabel) {
       this.camp.textContent = campLabel;
@@ -337,6 +345,19 @@ class GameElement extends Shell {
     if (renderer.canvas.ariaLabel !== label) {
       renderer.canvas.ariaLabel = label;
     }
+  }
+
+  private showRope (): void {
+    const { game, rope } = this;
+    const { label, lowers, pulls, works } = ropeButton(game);
+    if (rope.ariaLabel !== label) {
+      rope.ariaLabel = label;
+      (rope.querySelector('span') as HTMLElement).textContent = label;
+    }
+    rope.setAttribute('aria-disabled', String(!works));
+    rope.classList.toggle('lowers', lowers);
+    rope.classList.toggle('pulls', pulls);
+    rope.classList.toggle('paying', this.state === 'playing' && game.climber.air === 'lowering' && !game.out);
   }
 }
 

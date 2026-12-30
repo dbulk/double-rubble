@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { look, press, settle, wait } from './browser.ts';
 import type { Game } from '../src/game.ts';
+import { hint, ropeButton } from '../src/input.ts';
 import { LOOKS } from '../src/looks.ts';
 import { WALLS } from '../src/walls.ts';
 import { pickLook, readPair } from '../src/picker.ts';
@@ -36,6 +37,31 @@ test('keys pick a hold, climb to it and swap', async () => {
   assert.equal(game.climber.hold, start);
 });
 
+test('hints name the keys once they are used', async () => {
+  const { game } = await play();
+  assert.ok(hint(game, 'mouse').startsWith('Click a hold'));
+  const element = document.querySelector('double-rubble') as DoubleRubble & { renderer: { using: string } };
+  assert.equal(element.renderer.using, 'mouse');
+  press('ArrowUp');
+  assert.equal(element.renderer.using, 'keys');
+  assert.ok(hint(game, 'keys').includes('Space climbs'));
+  const [low, high] = [game.wall.holds[2], game.wall.holds[4]];
+  Object.assign(game.climber, { x: low.x, y: low.y, hold: low });
+  Object.assign(game.partner, { x: high.x, y: high.y, hold: high });
+  assert.equal(hint(game, 'keys'), 'Hold R to lower a climber');
+});
+
+test('the rope button shows a tap can pull up a partner', async () => {
+  const { game } = await play();
+  const [low, high] = [game.wall.holds[2], game.wall.holds[4]];
+  Object.assign(game.climber, { x: high.x, y: high.y, hold: high });
+  Object.assign(game.partner, { x: low.x, y: low.y, hold: low });
+  assert.equal(ropeButton(game).pulls, game.canBringUp);
+  assert.equal(ropeButton(game).lowers, true);
+  game.climber.grip = 0.3; // too tired to lower anyone
+  assert.equal(ropeButton(game).label, game.canBringUp ? 'Pull up' : 'Lower');
+});
+
 test('nothing moves while it is paused', async () => {
   const element = await play();
   press('Escape');
@@ -64,14 +90,14 @@ test('only the rope button lowers someone, and then it pulls them up', async () 
   wait(0.5);
   assert.equal(game.climber.air, null);
   pointer('pointerup', canvas);
-  assert.equal(rope.textContent, 'Rope');
+  assert.equal(rope.ariaLabel, 'Lower');
   pointer('pointerdown', rope);
   wait(0.8);
   assert.equal(game.climber.air, 'lowering');
   pointer('pointerup', rope);
   wait(1);
   assert.equal(game.climber.air, 'swinging');
-  assert.equal(rope.textContent, 'Pull up');
+  assert.equal(rope.ariaLabel, 'Pull up');
   pointer('pointerdown', rope);
   pointer('pointerup', rope);
   wait(2);

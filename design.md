@@ -16,9 +16,9 @@ You control two climbers on one rope. One holds on while the other climbs, then 
 
 Twenty walls, from 17 to 52 meters high, and simple jointed climbers. A wall is everything about a level: holds, spikes and scenery. `src/wall.ts` says what's in one, and `src/walls.ts` has them all. `src/mountain.ts` draws the mountains, `src/cliff.ts` the face, in sections 2 meters tall so a wall can be any height, and `src/rocks.ts` the holds. The face is calm and dark around the holds, and only they have a dark line round them. Each kind of hold has its own shape as well as color. Holds far out to the sides, too far to climb to, keep it from looking like a track. Its holds are in groups too far apart to climb between.
 
-- Hold the Rope button to lower the climber who's below, and release to set the rope. They run to and fro, and the swing gets wider. Click the wall to let go, and they fly on as they were going, to a hold or to their death.
+- Hold the rope button to lower the climber who's below, and release to set the rope. They run to and fro, and the swing gets wider. Click the wall to let go, and they fly on as they were going, to a hold or to their death.
 - So there are two choices, how far down and when, while the one holding on gets tired. Pull up, on the same button, calls it off: the other hangs just below, ready to swing again. It takes grip, more on a longer rope, so there's a point where it's too late. When the grip runs out, they drop the other. Two never share a hold, except a ledge.
-- Only one has to jump. Once across, they tap Rope to pull up the other, which costs grip. That was always possible by lowering and pulling up, so it's now the way it's meant to be done.
+- Only one has to jump. Once across, they tap the rope button to pull up the other, which costs grip. That was always possible by lowering and pulling up, so it's now the way it's meant to be done.
 - Climbing takes grip and holding on gives it back, so swapping lets one rest. Someone hanging below slows the rest and limits it, and being pulled up doesn't refill it. A swing needs half a grip to start.
 - Someone who just misses a hold gets one hand on it, and slips after 1.6 seconds without a click. Their partner may still catch them.
 - A spike catches the rope, and they go on round it, running harder. It throws them nearly level with the one holding on, which no plain swing does. The way off the camp needs one, and there's a short cut round another.
@@ -49,7 +49,7 @@ Finish the gray prototype of one wall, with circles for climbers, the three kind
 
 ## Play
 
-- Tap a hold to climb to it, or pick one with the arrows. Hold the Rope button to lower a climber, and tap the wall to let go.
+- Tap a hold to climb to it, or pick one with the arrows. Hold the rope button to lower a climber, and tap the wall to let go.
 - Holds are solid, loose (go after a moment) or crumbling (go when you leave).
 - The one holding catches a fall if their own hold is good enough, and the one falling can grab something mid-swing.
 - Rubble can help too, by clearing the way or uncovering a hold.
