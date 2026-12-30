@@ -33,7 +33,7 @@ document.querySelector('double-rubble').setAttribute('effects-volume', '0.5');
 
 ## Keys
 
-Arrows pick a hold, and Space climbs to it or lets go of a swing. R is the Rope button, X changes climber, C twice goes back to camp, and P or Esc pauses.
+Arrows pick a hold, and Space climbs to it or lets go of a swing. R is the rope: hold it to lower a climber, and tap it to pull one up. X changes climber, C twice goes back to camp, and P or Esc pauses.
 
 ## Development
 

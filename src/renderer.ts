@@ -1,7 +1,7 @@
 import { reducedMotion } from '@dbulk/game-shell';
 import { drawFigure, type Look } from './figure.ts';
 import { LIVES, SLIP, spans, type Climber, type Game, type Stone } from './game.ts';
-import { hint, type Target } from './input.ts';
+import { hint, type Target, type Using } from './input.ts';
 import { LEDGE_TOP, Motion, type Body } from './motion.ts';
 import { Mountain } from './mountain.ts';
 import { drawHold, drawSpike, drawStone } from './rocks.ts';
@@ -29,9 +29,12 @@ export class Renderer {
   private climbed: number | undefined; // how high the higher climber is, which sets the time of day
   private mountain: Mountain | undefined;
   private scenery: Wall | undefined; // what that was made for
+  /** Pixels at the bottom that the rope button takes. A tall box has the snow go up that far, to keep the button off the holds. */
+  covered = 0;
   private middle: number | undefined; // how far up the wall the view is
   private center = 0; // and across
-  private pressing: 'click' | 'tap' = matchMedia('(pointer: coarse)').matches ? 'tap' : 'click'; // what the hints call it
+  /** Has the hints fit how they play */
+  using: Using = matchMedia('(pointer: coarse)').matches ? 'touch' : 'mouse';
 
   constructor (looks: readonly [Look, Look]) {
     this.looks = looks;
@@ -59,11 +62,6 @@ export class Renderer {
   meters ({ wall }: Game, pixels: number): number {
     const { clientWidth, clientHeight } = this.canvas;
     return clientWidth === 0 || clientHeight === 0 ? 0 : pixels / this.scale(wall, clientWidth, clientHeight);
-  }
-
-  /** Has the hints fit how they play */
-  usedBy (pointer: string): void {
-    this.pressing = pointer === 'touch' ? 'tap' : 'click';
   }
 
   /** Where on the wall something on the page is */
@@ -127,7 +125,7 @@ export class Renderer {
   private words (game: Game): void {
     const { canvas: { width, height }, context } = this;
     const size = Math.round(Math.max(14 * devicePixelRatio, height / 40));
-    const text = hint(game, this.pressing);
+    const text = hint(game, this.using);
     context.setTransform(1, 0, 0, 1, 0, 0);
     context.font = `${size}px system-ui, sans-serif`;
     context.textAlign = 'center';
@@ -171,7 +169,8 @@ export class Renderer {
   private follow (game: Game, tall: number, wide: number, elapsed: number): void {
     const { climbers, wall } = game;
     const aim = this.focus(climbers);
-    const goal = tall >= wall.height + BASE ? (wall.height - BASE) / 2 : Math.min(wall.height - tall / 2, Math.max(tall / 2 - BASE, aim));
+    const base = Math.max(BASE, Math.min(tall - VIEW, this.meters(game, this.covered)));
+    const goal = tall >= wall.height + base ? (wall.height - base) / 2 : Math.min(wall.height - tall / 2, Math.max(tall / 2 - base, aim));
     const highest = Math.max(...climbers.map(({ y }) => y));
     this.climbed = this.climbed === undefined ? highest : highest + (this.climbed - highest) * Math.exp(-LIGHT * elapsed);
     const aside = this.across(game, wide);
