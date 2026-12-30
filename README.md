@@ -2,7 +2,7 @@
 
 Two climbers on one rope, up a mountain of loose rock.
 
-This is an early prototype. [design.md](design.md) has what it is meant to be.
+There are twenty walls. One climber holds on while the other climbs, or swings from the rope and lets go to reach what's too far. [design.md](design.md) has the thinking behind it.
 
 ## Put it on your site
 
