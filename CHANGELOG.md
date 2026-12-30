@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Nineteen more walls, for twenty in all, which get harder. Pick any of them on the start screen
+- Nineteen more walls, for twenty in all, which get harder. Climbing one opens the next, and any that are open can be picked on the start screen
 - Wrong turns: towers with nothing at the top, camps with no way up, and holds that break behind you, where only Camp gets you out
 - A first wall to climb: two climbers on one rope, one moving at a time
 - Loose and crumbling holds, falling stones, grip, and falls that the other climber catches

@@ -137,16 +137,57 @@ test('the next wall comes after one is climbed, and it is kept for next time', a
   assert.equal(element.game.wall, WALLS[2]);
 });
 
-test('any wall can be picked, round from the first to the last, which has no next', async () => {
-  const element = await play();
-  press('Escape');
+/** The start screen's wall picker, for a player with these walls climbed */
+async function pickFrom (climbed: typeof WALLS): Promise<{ element: DoubleRubble, picker: HTMLElement, go: (label: string) => void }> {
+  document.body.replaceChildren();
+  localStorage.clear();
+  localStorage.setItem('double-rubble:best', JSON.stringify(Object.fromEntries(climbed.map(({ id }) => [id, 60]))));
+  const element = document.createElement('double-rubble') as DoubleRubble;
+  document.body.replaceChildren(element);
+  await settle();
   wait(1);
+  const picker = element.shadowRoot?.querySelector('.walls') as HTMLElement;
+  return { element, picker, go: (label) => { (picker.querySelector(`[aria-label="${label}"]`) as HTMLElement).click(); } };
+}
+
+test('a wall opens once all those before it are climbed', async () => {
+  const { element, picker, go } = await pickFrom([WALLS[0], WALLS[1], WALLS[5]]);
+  go('Wall before');
+  assert.ok(picker.textContent?.includes(`1. ${WALLS[0].name}`));
+  for (let i = 0; i < 5; i++) {
+    go('Next wall');
+  }
+  assert.ok(picker.textContent?.includes(`3. ${WALLS[2].name}`));
+  assert.equal(picker.querySelector('[aria-label="Next wall"]')?.getAttribute('aria-disabled'), 'true');
+  look(element).click('Play');
+  wait(5);
+  assert.equal(element.game.wall, WALLS[2]);
+  win(element);
   look(element).click('Menu');
   await settle();
-  look(element).click('New Game');
-  const picker = element.shadowRoot?.querySelector('.walls') as HTMLElement;
-  assert.ok(picker.textContent?.includes('1. First wall'));
-  (picker.querySelector('[aria-label="Wall before"]') as HTMLElement).click();
+  assert.ok(picker.textContent?.includes(`4. ${WALLS[3].name}`));
+  go('Next wall');
+  assert.ok(picker.textContent?.includes(`4. ${WALLS[3].name}`));
+});
+
+test('a locked wall is not played, even if it was picked or saved before', async () => {
+  const element = await play();
+  element.game = new (element.game.constructor as typeof Game)(WALLS[4], () => 0.5);
+  document.body.replaceChildren(); // which saves it
+  assert.ok(localStorage.getItem('double-rubble:climb')?.includes(WALLS[4].id));
+  localStorage.setItem('double-rubble:wall', JSON.stringify(WALLS[4].id));
+  const again = document.createElement('double-rubble') as DoubleRubble;
+  document.body.replaceChildren(again);
+  await settle();
+  wait(1);
+  look(again).click('Play');
+  wait(5);
+  assert.equal(again.game.wall, WALLS[0]);
+});
+
+test('the last wall has no next', async () => {
+  const { element, picker, go } = await pickFrom(WALLS.slice(0, -1));
+  WALLS.forEach(() => { go('Next wall'); });
   assert.ok(picker.textContent?.includes('20. The Whole Mountain'));
   look(element).click('Play');
   wait(5);
