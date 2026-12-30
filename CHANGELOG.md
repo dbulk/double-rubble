@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Credits links to the game's code, its license and what it's made with, each in a new tab
+- For sites: your logo goes on the credits page, with `credits-logo` and `credits-logo-dark`. `byline-logo` and `byline-logo-dark` are gone
 - Nineteen more walls, for twenty in all, which get harder. Climbing one opens the next, and any that are open can be picked on the start screen
 - Wrong turns: towers with nothing at the top, camps with no way up, and holds that break behind you, where only Camp gets you out
 - A first wall to climb: two climbers on one rope, one moving at a time
