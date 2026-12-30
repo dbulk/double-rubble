@@ -26,15 +26,17 @@ class GameElement extends Shell {
   protected readonly sound = new Sound(this.volume);
   protected readonly logo = logo;
   protected readonly backdrop = makeClimb();
-  private wall = WALLS.find(({ id }) => id === this.store.load('wall')) ?? WALLS[0]; // for the next game
+  /** The best time on each wall that has been climbed. Kept here too, so walls still open when storage is blocked. */
+  private readonly bests = (this.store.load('best') ?? {}) as Partial<Record<string, number>>;
+  private wall = this.open.find(({ id }) => id === this.store.load('wall')) ?? WALLS[0]; // for the next game
   private game = newClimb(this.wall);
   private climbed = false; // whether the wall there is was just climbed, and the next one comes after the message
   private begun = false; // whether there's a climb to come back to
   private asked = -Infinity; // when Camp was pressed, as it takes a second press
   private chosen = readPair(this.store.load('climbers')); // for the next game
-  private readonly walls = wallPicker(WALLS, this.wall, ({ id }) => {
-    const best = this.bests[id];
-    return best === undefined ? '' : `Climbed in ${clock(best)}`;
+  private readonly walls = wallPicker(() => this.open, this.wall, (wall) => {
+    const best = this.bests[wall.id];
+    return best !== undefined ? `Climbed in ${clock(best)}` : wall === WALLS[WALLS.length - 1] ? '' : 'Climb it to open the next';
   }, (wall) => { this.pickWall(wall); });
   protected readonly choices = document.createElement('div');
   private readonly renderer = new Renderer(this.chosen);
@@ -85,9 +87,10 @@ class GameElement extends Shell {
     this.draw();
   }
 
-  /** The best time on each wall that has been climbed */
-  private get bests (): Partial<Record<string, number>> {
-    return (this.store.load('best') ?? {}) as Partial<Record<string, number>>;
+  /** The walls that can be played: each one climbed from the first on, and the one after them */
+  private get open (): readonly Wall[] {
+    const next = WALLS.findIndex(({ id }) => this.bests[id] === undefined);
+    return next === -1 ? WALLS : WALLS.slice(0, next + 1);
   }
 
   private pickWall (wall: Wall): void {
@@ -127,7 +130,7 @@ class GameElement extends Shell {
   /** Carries on with the climb from last time, by the same two */
   protected findSaved (): Promise<boolean> {
     const { game, climbers } = (this.store.load('climb') ?? {}) as { game?: unknown, climbers?: unknown };
-    const saved = Game.load(WALLS, game, seeded(Math.floor(Math.random() * 2 ** 32)));
+    const saved = Game.load(this.open, game, seeded(Math.floor(Math.random() * 2 ** 32)));
     this.begun = saved !== null;
     this.climbed = false;
     if (saved !== null) {
@@ -287,7 +290,8 @@ class GameElement extends Shell {
     const before = bests[wall.id];
     const isBest = before === undefined || time < before;
     if (isBest) {
-      this.store.save('best', { ...bests, [wall.id]: time });
+      bests[wall.id] = time;
+      this.store.save('best', bests);
     }
     const title = 'You made it to the top';
     const note = `Time: ${clock(time)}\n${isBest ? 'Your best yet!' : `Your best: ${clock(before)}`}\n\nJumps: ${throws}\nCaught a hold: ${grabs}\nLives lost: ${deaths}\nBack to camp: ${lost}`;

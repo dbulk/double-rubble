@@ -53,8 +53,8 @@ export function climberPicker (pair: Pair, onPick: (pair: Pair) => void): HTMLEl
   return row;
 }
 
-/** The wall to climb next, with a button to either side for the one before and after. note is for what goes with a name, such as a time. */
-export function wallPicker (walls: readonly Wall[], chosen: Wall, note: (wall: Wall) => string, onPick: (wall: Wall) => void): { element: HTMLElement, show: (wall: Wall) => void } {
+/** The wall to climb next, with a button to either side for the one before and after, of those that are open now. note is for what goes with a name, such as a time. */
+export function wallPicker (open: () => readonly Wall[], chosen: Wall, note: (wall: Wall) => string, onPick: (wall: Wall) => void): { element: HTMLElement, show: (wall: Wall) => void } {
   const row = document.createElement('div');
   row.className = 'walls';
   row.role = 'group';
@@ -67,20 +67,26 @@ export function wallPicker (walls: readonly Wall[], chosen: Wall, note: (wall: W
     made.textContent = sign;
     made.setAttribute('aria-label', label);
     made.addEventListener('click', () => {
-      const next = walls[(walls.indexOf(chosen) + by + walls.length) % walls.length];
-      show(next);
-      onPick(next);
+      const next = open()[open().indexOf(chosen) + by] as Wall | undefined;
+      if (next !== undefined) {
+        show(next);
+        onPick(next);
+      }
     });
     return made;
   };
+  const [before, after] = [button('Wall before', '‹', -1), button('Next wall', '›', 1)];
   const show = (wall: Wall): void => {
     chosen = wall;
+    const at = open().indexOf(wall);
+    before.ariaDisabled = String(at === 0); // not disabled, which would lose the focus
+    after.ariaDisabled = String(at === open().length - 1);
     const [name, more] = [document.createElement('b'), document.createElement('small')];
-    name.textContent = `${walls.indexOf(wall) + 1}. ${wall.name}`;
+    name.textContent = `${at + 1}. ${wall.name}`;
     more.textContent = note(wall);
     text.replaceChildren(name, more);
   };
   show(chosen);
-  row.append(button('Wall before', '‹', -1), text, button('Next wall', '›', 1));
+  row.append(before, text, after);
   return { element: row, show };
 }
