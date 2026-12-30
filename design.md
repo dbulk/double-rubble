@@ -35,7 +35,7 @@ The walls after the first get harder by leading the wrong way, more than by havi
 - Bad holds that break behind them, with a choice before it. The wrong one is a dead end that only Camp gets them out of.
 - A wall that needs its bad holds has `spares` set, so that random rockfall leaves them alone. Otherwise bad luck would send players back to camp, and not a wrong turn. What the climbers break still takes the holds below.
 - `test/survey.ts` looks at every place both can get to. It finds how far down the way goes, how far back a wrong turn is, and how high a dead end goes. `test/each-wall.ts` holds each wall to what it's about, and to at least 0.3 seconds to let go in for each jump.
-- All of them can be picked from the start, with nothing to unlock.
+- They open one at a time: each wall climbed opens the next, and any that are open can be picked on the start screen.
 
 Two versions didn't work: climbing from hold to hold with falls caught by themselves, which played as clicking in order, and working the rope in and out to build a swing, which nobody could control.
 
