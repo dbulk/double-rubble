@@ -1,6 +1,6 @@
 {
   "name": "double-rubble",
-  "version": "1.0.0",
+  "version": "0.1.0",
   "description": "Two climbers on one rope, up a mountain of loose rock",
   "scripts": {
     "start": "vite",

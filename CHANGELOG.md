@@ -1,6 +1,6 @@
 # Changelog
 
-## v1.0.0 - 2026-12-29
+## v0.1.0 - 2026-12-29
 
 - Hints name the keys when you play with them, and How to Play lists them all
 - Credits links to the game's code, its license and what it's made with, each in a new tab
