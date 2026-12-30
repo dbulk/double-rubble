@@ -1,3 +1,4 @@
+import { el, link } from '@dbulk/game-shell';
 import { Shell, type Content } from '@dbulk/game-shell/shell';
 import { makeClimb } from './backdrop.ts';
 import { Game } from './game.ts';
@@ -21,6 +22,14 @@ const FINGER = 22; // pixels a press can be off by, where the wall is small
 const newClimb = (wall: Wall): Game => new Game(wall, seeded(Math.floor(Math.random() * 2 ** 32)));
 
 const clock = (time: number): string => `${Math.floor(time / 60)}:${String(Math.floor(time % 60)).padStart(2, '0')}`;
+
+const REPO = 'https://github.com/dbulk/double-rubble';
+
+const credits = (): Content => [
+  el('p', {}, 'Made by ', link('Dave Bulkin', 'https://dave.bulkin.net'),
+    '\nCode on ', link('GitHub', REPO), ', under the ', link('MIT license', `${REPO}/blob/main/LICENSE`)),
+  'Inspired by Edmund Hillary and Tenzing Norgay, the first to reach the top of Everest, in 1953'
+];
 
 class GameElement extends Shell {
   protected readonly sound = new Sound(this.volume);
@@ -155,7 +164,7 @@ class GameElement extends Shell {
   }
 
   protected creditsContent (): Content {
-    return ['Made by Dave Bulkin\nCode under the MIT license\n\nInspired by Edmund Hillary and Tenzing Norgay, the first to reach the top of Everest, in 1953'];
+    return credits();
   }
 
   protected pauseContent (): Content {
